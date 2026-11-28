@@ -511,17 +511,38 @@ class Store:
         return {"removed": len(victims), "roots": prefixes}
 
     def roots_in_index(self) -> list[dict]:
-        """WHAT IS ACTUALLY IN THE INDEX, as opposed to what was REQUESTED.
+        """The CONFIGURED roots, with how many documents each one actually holds.
 
-        The configured roots and the indexed roots drift apart the moment a folder is added or a
-        drive is unmounted, and the UI needs the second one to show the truth.
+        This used to truncate every path to four components and report what it found:
+        `~/Library`, `~/.bun`, `~/.rustup`, and so on - every top-level folder under
+        the home directory, sorted by size. The configured roots were nowhere in the
+        answer, and the home directory itself was never listed at all.
+
+        Measured consequence: `~` showed no document count and no size, the panel
+        concluded it was not indexed, and the button offered to index four folders
+        that were already indexed.
+
+        The question the interface asks is "what did I ask for, and how much of it is
+        there" - so the roots are read from the metadata and counted, rather than
+        guessed from the paths that happen to be in the index.
         """
-        seen: dict[str, int] = {}
-        for (path,) in self.conn.execute("SELECT path FROM documents"):
-            top = os.sep.join(str(path).split(os.sep)[:4]) # /Users/<name>/<folder>
-            seen[top] = seen.get(top, 0) + 1
-        return sorted(({"path": k, "documents": v} for k, v in seen.items()),
-                      key=lambda d: -d["documents"])
+        roots = [str(r).rstrip("/") for r in (self.get_meta("roots") or []) if r]
+        if not roots:
+            # No configuration to report against. Fall back to what is there, so a
+            # daemon whose metadata predates this still shows something.
+            seen: dict[str, int] = {}
+            for (path,) in self.conn.execute("SELECT path FROM documents"):
+                top = os.sep.join(str(path).split(os.sep)[:4])
+                seen[top] = seen.get(top, 0) + 1
+            return sorted(({"path": k, "documents": v} for k, v in seen.items()),
+                          key=lambda d: -d["documents"])
+        out = []
+        for r in roots:
+            n = self.conn.execute(
+                "SELECT COUNT(*) FROM documents WHERE path >= ? AND path < ?",
+                (r + "/", r + "\U0010ffff")).fetchone()[0]
+            out.append({"path": r, "documents": n})
+        return sorted(out, key=lambda d: -d["documents"])
 
     def prune_outside(self, roots: list[str]) -> int:
         """Remove documents that are not under any selected folder.

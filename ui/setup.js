@@ -558,14 +558,13 @@ const childrenCache = new Map();
       const r = row(path, meta.label, chosen.has(path) || !!parent, meta.count,
                     !meta.known, sizes.get(path) || 0);
       if (parent) {
+        // THE INDENTATION ALREADY SAYS THIS. A tag repeating it on every child was
+        // noise: the row sits under the folder that includes it, at a narrower width
+        // than its parent, and that is the whole message.
         r.dataset.covered = "1";
         const cb = r.querySelector("input");
         if (cb) { cb.disabled = true; cb.checked = true; }
-        const tag = document.createElement("span");
-        tag.className = "setup-covered";
-        tag.textContent = "included";
-        tag.title = `${path} is indexed because ${parent} is selected.`;
-        r.appendChild(tag);
+        r.title = `${path} is indexed because ${parent} is selected.`;
       }
       return r;
     };
@@ -581,9 +580,19 @@ const childrenCache = new Map();
       // the same however it got there.
       const meta = Object.assign({ label: base(rootPath), count: 0, known: true },
                                  cands.get(rootPath) || {});
+      // A ROOT HAS NO ENTRY OF ITS OWN. `/api/folders` lists the children of a
+      // parent, so the size of `~` is never in its own response - only the sizes of
+      // the folders inside it. The total is their sum.
       const kidsKnown = childrenCache.get(rootPath);
-      if (!meta.count && kidsKnown && kidsKnown.length) {
-        meta.count = kidsKnown.reduce((a, k) => a + (k.files || 0), 0);
+      if (kidsKnown && kidsKnown.length) {
+        if (!meta.count) {
+          meta.count = kidsKnown.reduce((a, k) => a + (k.files || 0), 0);
+        }
+        if (!sizes.get(rootPath)) {
+          // `index_bytes` is stored per child because most of these are their own
+          // indexed roots; summing them is the honest total for the parent.
+          sizes.set(rootPath, kidsKnown.reduce((a, k) => a + (k.index_bytes || 0), 0));
+        }
       }
       // `known` READS AS "found in the index", BUT `row()` USES IT AS "removable"
       // INVERTED - `!meta.known` is passed as the removable flag. A chosen folder is
