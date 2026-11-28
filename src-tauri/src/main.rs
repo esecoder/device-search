@@ -71,6 +71,20 @@ static DIALOG_OPEN: std::sync::atomic::AtomicBool =
 static BUSY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// WHAT A NORMAL WINDOW DOES.
+///
+/// FALSE by default: the window does not hide when it loses focus. Hide-on-blur is a
+/// Spotlight mannerism, and it is why the window vanished when a permission dialog
+/// appeared, when a screenshot tool took focus, or when the user glanced at another
+/// app. It is a real preference, so it is available - but not by default.
+static HIDE_ON_BLUR: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn set_hide_on_blur(hide: bool) {
+    HIDE_ON_BLUR.store(hide, std::sync::atomic::Ordering::SeqCst);
+}
+
 #[tauri::command]
 fn set_busy(busy: bool) {
     // THE INTERFACE DECIDES WHEN IT IS BUSY, because it is the only thing that knows:
@@ -370,7 +384,11 @@ pub fn run() {
                         // being asked to grant it access.
                         let dlg = DIALOG_OPEN.load(std::sync::atomic::Ordering::SeqCst);
                         let busy = BUSY.load(std::sync::atomic::Ordering::SeqCst);
-                        if !dlg && !busy {
+                        let blur = HIDE_ON_BLUR.load(std::sync::atomic::Ordering::SeqCst);
+                        // OFF BY DEFAULT. Only a user who asked for the Spotlight
+                        // mannerism gets it, and never while a dialog is up or while
+                        // something they started is still running.
+                        if blur && !dlg && !busy {
                             let _ = w2.hide();
                         }
                     }
@@ -378,7 +396,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![read_token, daemon_port, open_path, set_busy,
+        .invoke_handler(tauri::generate_handler![read_token, daemon_port, open_path, set_busy, set_hide_on_blur,
                                                hide_window, pick_folder])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

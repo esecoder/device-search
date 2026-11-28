@@ -266,15 +266,15 @@ const Setup = (() => {
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.id = "stay-open";
-    cb.checked = localStorage.getItem("stayOpen") === "1";
+    cb.id = "hide-on-blur";
+    cb.checked = localStorage.getItem("hideOnBlur") === "1";
     cb.onchange = () => {
-      localStorage.setItem("stayOpen", cb.checked ? "1" : "0");
+      localStorage.setItem("hideOnBlur", cb.checked ? "1" : "0");
       applyStayOpen();
     };
     const lab = document.createElement("label");
-    lab.htmlFor = "stay-open";
-    lab.textContent = "Keep the window open when I click elsewhere";
+    lab.htmlFor = "hide-on-blur";
+    lab.textContent = "Hide the window when I click elsewhere (Spotlight style)";
     lab.style.cssText = "cursor:pointer;font-size:12.5px;color:var(--dim);";
     box2.appendChild(cb);
     box2.appendChild(lab);
@@ -543,8 +543,17 @@ const Setup = (() => {
       return null;
     };
 
-    for (const [path, meta] of cands) {
-      const parent = coveredBy(path);
+    // THE SELECTED FOLDERS STAY VISIBLE. EVERYTHING ELSE FOLDS AWAY.
+    //
+    // A home directory lists ~130 folders. Leaving them all open pushed the Index
+    // button and everything below it off the panel - but folding the WHOLE list hid
+    // the folders the user had actually chosen, which are the ones that matter.
+    //
+    // So: the selected roots are drawn first and always visible. Every other folder,
+    // including children of a selected root, goes in a collapsible section beneath
+    // them, for cherry-picking what to include.
+    const buildRow = (path, meta) => {
+      const parent = chosen.has(path) ? null : coveredBy(path);
       const r = row(path, meta.label, chosen.has(path) || !!parent, meta.count,
                     !meta.known, sizes.get(path) || 0);
       if (parent) {
@@ -557,7 +566,29 @@ const Setup = (() => {
         tag.title = `${path} is indexed because ${parent} is selected.`;
         r.appendChild(tag);
       }
-      list.appendChild(r);
+      return r;
+    };
+
+    const entries = [...cands.entries()];
+    const picked = entries.filter(([p]) => chosen.has(p));
+    const others = entries.filter(([p]) => !chosen.has(p));
+
+    for (const [path, meta] of picked) list.appendChild(buildRow(path, meta));
+
+    if (others.length) {
+      const more = document.createElement("details");
+      more.className = "setup-more";
+      const sum = document.createElement("summary");
+      sum.className = "setup-more-summary";
+      sum.textContent = `${others.length} other folder`
+                      + `${others.length === 1 ? "" : "s"} \u2014 open to choose more`;
+      more.appendChild(sum);
+
+      const inner = document.createElement("div");
+      inner.className = "setup-list";
+      for (const [path, meta] of others) inner.appendChild(buildRow(path, meta));
+      more.appendChild(inner);
+      list.appendChild(more);
     }
     // A COUNT OF WHAT IS ABOUT TO BE INDEXED. "Index these folders" gave no sense of whether
     // that is thirty seconds or three hours, and the only way to find out was to start it.
@@ -578,17 +609,7 @@ const Setup = (() => {
     }
     // A PICKED FOLDER THAT MATCHED NOTHING IS NOT AN ERROR — it simply has no count yet, and
     // the "0 indexed" state is what tells the user it has not been crawled.
-    // COLLAPSIBLE, BECAUSE IT IS LONG. A home directory lists ~130 folders, and
-    // scrolling past them to reach the Index button - or anything below it - is the
-    // panel getting in the way of its own controls.
-    const details = document.createElement("details");
-    details.className = "setup-folders";
-    const summary = document.createElement("summary");
-    summary.className = "setup-folders-summary";
-    summary.textContent = `Folders included  ·  ${chosen.size} selected`;
-    details.appendChild(summary);
-    details.appendChild(list);
-    host.appendChild(details);
+    host.appendChild(list);
 
     // A BUTTON THAT OPENS THE MACOS PICKER, NOT A TEXT INPUT.
     //
@@ -823,9 +844,14 @@ const Setup = (() => {
 
   // THE SHELL ALREADY KNOWS HOW TO NOT HIDE. It is the same flag that keeps the
   // window up during indexing and permission prompts; "stay open" simply holds it.
+  // HIDE-ON-BLUR IS A PREFERENCE, NOT A FIXED BEHAVIOUR, AND IT DEFAULTS OFF.
+  //
+  // The window now behaves like an ordinary window: it keeps its place in the
+  // z-order and does not vanish when another app takes focus. The Spotlight
+  // mannerism is available for anyone who wants it.
   function applyStayOpen() {
-    const stay = localStorage.getItem("stayOpen") === "1";
-    setShellBusy(stay || settingsOpen);
+    const hide = localStorage.getItem("hideOnBlur") === "1";
+    try { window.__TAURI__.core.invoke("set_hide_on_blur", { hide }); } catch (_) {}
   }
 
   function open(panel) {
