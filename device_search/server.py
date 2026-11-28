@@ -477,12 +477,25 @@ class Engine:
         the saved settings into its own environment once. One convention, two ways to fill it.
         """
         cfg = llm_settings()
+        keys = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL")
         if cfg.get("api_key"):
             os.environ["OPENAI_API_KEY"] = cfg["api_key"]
             if cfg.get("base_url"):
                 os.environ["OPENAI_BASE_URL"] = cfg["base_url"]
             if cfg.get("model"):
                 os.environ["OPENAI_MODEL"] = cfg["model"]
+        else:
+            # TURNING IT OFF HAS TO ACTUALLY TURN IT OFF.
+            #
+            # This only ever SET the variables. After "Turn off" the config file was
+            # empty and `OPENAI_API_KEY` was still in the process environment, so the
+            # next question was answered by the model the user had just disconnected -
+            # measured: `{"configured": false}` followed by a complete, cited answer.
+            #
+            # A credential the user believes they removed is the worst possible thing
+            # to leave behind, so the absence of a key clears all three.
+            for k in keys:
+                os.environ.pop(k, None)
         return cfg
 
     def media_hits(self, query: str, limit: int = 8):
