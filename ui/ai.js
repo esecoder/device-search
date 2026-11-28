@@ -126,7 +126,9 @@ const AI = (() => {
       det.textContent = p.local
         ? (p.available ? `${p.models.length} model${p.models.length > 1 ? "s" : ""} found \u00b7 stays on this computer`
                        : "not running")
-        : (p.needs_key ? "needs an API key" : "");
+          : (saved.configured && p.base_url && p.base_url === saved.base_url
+              ? `connected \u00b7 ${saved.model || p.model || "ready"}`
+              : (p.needs_key ? "needs an API key" : ""));
       row.append(radio, name, det);
       list.appendChild(row);
     }

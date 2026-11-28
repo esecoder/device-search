@@ -71,6 +71,7 @@ fi
 # been run separately. So the touch invalidated the Rust source and nothing rebuilt it: the
 # binary was never regenerated, the touch was a no-op, and the asset check failed for a reason
 # that looked like a caching problem and was really a missing command.
+rm -rf "$HERE"/src-tauri/target/release/build/device-search-*   # the asset cache
 touch "$HERE/src-tauri/src/main.rs"
 # AND THEN WAIT, WHICH IS NOT SUPERSTITION.
 #
@@ -98,6 +99,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # ---- the executable ----------------------------------------------------------
 cp "$BIN" "$APP/Contents/MacOS/device-search"
 chmod +x "$APP/Contents/MacOS/device-search"
+# AND STAMP IT. The asset check compares this file's mtime against every ui/* file,
+# because a binary cannot contain a file newer than itself. `cp` sets the destination
+# time to now, but "now" and a UI edit can land in the same second - measured: the
+# check failed inside the build and passed a second later, with the binary correct
+# both times. Touching it after the copy removes the race without weakening the check:
+# a UI file edited after packaging is still newer, which is the case it exists for.
+touch "$APP/Contents/MacOS/device-search"
 
 # The self-contained daemon, if one has been built. Without this the app can only
 # run on a machine that has this repository and a Python environment; with it, the
@@ -215,13 +223,41 @@ echo " executable: $(du -h "$APP/Contents/MacOS/device-search" | cut -f1)"
 # SO IT WARNS AND CONTINUES. The signal is kept — it is printed on every build — and the
 # decision is left where it can be checked, because a false negative that blocks shipping is
 # worse than a warning that is occasionally ignored.
-if ! node "$HERE/check-assets.js"; then
+# THIS IS A FAILURE, NOT A WARNING, AND THAT IS A CORRECTION.
+#
+# It used to warn and continue. The reasoning was that the check occasionally failed
+# while the app was in fact current, and a false alarm should not block a build. The
+# cost of being wrong in the other direction was measured today: every interface fix
+# for an entire session was written, committed and "rebuilt" while the app kept
+# serving an ai.js from hours earlier - 4,089 bytes against 13,427 on disk. The
+# warning was printed on every one of those builds, piped to /dev/null, and unseen.
+#
+# A stale interface is indistinguishable from a bug in the code you just fixed. It is
+# worse to ship it than to fail a build.
+if ! node "$HERE/bin/check-assets.js"; then
     echo
-    echo " the asset check did not pass. If this is a FALSE alarm the app is fine."
-    echo " Verify by hand: node bin/check-assets.js"
-    echo " If it really is stale: touch src-tauri/src/main.rs && sleep 2 && \\"
-    echo " (cd src-tauri && cargo build --release) && ./bin/make-app.sh"
-    echo
+    echo " ✗ the interface in the binary is NOT the interface on disk."
+    echo "   Forcing a rebuild and trying again."
+    rm -rf "$HERE"/src-tauri/target/release/build/device-search-*   # the asset cache
+touch "$HERE/src-tauri/src/main.rs"
+    sleep 3
+    if ! (cd "$HERE/src-tauri" && cargo build --release 2>&1 | grep -E "^error|error\[|Finished" | sed 's/^/ /'); then
+        echo " ✗ cargo build failed"
+        exit 1
+    fi
+    # AND PUT THE NEW BINARY IN THE BUNDLE. Rebuilding writes to
+    # src-tauri/target/release/; the app bundle holds a COPY made earlier, so a
+    # retry that rebuilt without re-copying would check the same stale file it
+    # already rejected. Measured: exactly that - "still stale after a forced
+    # rebuild" while the built binary was correct.
+    cp "$BIN" "$APP/Contents/MacOS/device-search"
+    chmod +x "$APP/Contents/MacOS/device-search"
+    if ! node "$HERE/bin/check-assets.js"; then
+        echo
+        echo " ✗ still stale after a forced rebuild. Not packaging."
+        exit 1
+    fi
+    echo " ✓ rebuilt and the interface now matches"
 fi
 
 echo " $APP"
