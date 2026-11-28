@@ -81,6 +81,12 @@ function makeEnv(opts = {}) {
       return { ok: true, suggested: SUGGESTED,
                indexed: opts.indexed || [], configured: opts.configured || [] };
     }
+    if (p.startsWith("/api/folders")) {
+      // Children, keyed by the parent path in the query string.
+      const q = decodeURIComponent((p.split("path=")[1] || "").replace(/\+/g, " "));
+      const kids = (opts.folders || {})[q] || [];
+      return { ok: true, folders: kids, parent: q };
+    }
     if (p === "/api/index") {
       if (opts.indexFails) return { ok: false, error: "already running" };
       return { ok: true, accepted: true };
@@ -151,6 +157,30 @@ async function main() {
     check("the picked path is what the picker returned",
           rowPaths(env).some((p) => p.includes("/home/u/Projects")),
           rowPaths(env).join(" | "));
+  }
+
+  // ------------------------------------------------------------------ 2b
+  {
+    // A SELECTED FOLDER OWNS ITS CHILDREN, AND THEY ARE INDENTED UNDER IT.
+    //
+    // The API returns children of a parent; the panel must draw them beneath the
+    // folder they belong to, not in a global section somewhere below.
+    const env = makeEnv({
+      configured: ["/home/u/Documents"],
+      indexed: [{ path: "/home/u/Documents", documents: 40 }],
+      folders: { "/home/u/Documents": [
+        { path: "/home/u/Documents/HushLine", name: "HushLine", files: 12, index_bytes: 1000 },
+        { path: "/home/u/Documents/CV", name: "CV", files: 3, index_bytes: 200 },
+      ] },
+    });
+    await env.window.Setup.open();
+    await tick(); await tick(); await tick();
+    const kids = env.doc.querySelectorAll("#setup .setup-kids");
+    check("a selected folder has a collapsible of its own", kids.length === 1,
+          `found ${kids.length}`);
+    const inner = kids[0] && kids[0].querySelectorAll(".setup-row");
+    check("and it contains that folder's children",
+          !!inner && inner.length === 2, `rows inside: ${inner ? inner.length : "none"}`);
   }
 
   // ------------------------------------------------------------------ 3

@@ -604,9 +604,19 @@ const childrenCache = new Map();
       if (!childrenCache.has(rootPath)) {
         childrenCache.set(rootPath, null);      // null = asked, not yet answered
         api("/api/folders?path=" + encodeURIComponent(rootPath)).then((fr) => {
+          if (fr && fr.ok === false) {
+            // THE DAEMON SAID NO. Cache nothing, so the next render asks again -
+            // otherwise opening Settings before the engine is ready would remember
+            // "this folder has no children" for the rest of the session.
+            childrenCache.delete(rootPath);
+            return;
+          }
           childrenCache.set(rootPath, (fr && fr.folders) || []);
           render();
-        }).catch(() => childrenCache.set(rootPath, []));
+        }).catch(() => {
+          // A TRANSPORT FAILURE IS EVEN LESS OF AN ANSWER. Forget the attempt.
+          childrenCache.delete(rootPath);
+        });
       }
       const kids = childrenCache.get(rootPath) || [];
       if (!kids.length) continue;
