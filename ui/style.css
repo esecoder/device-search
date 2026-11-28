@@ -1138,3 +1138,40 @@ kbd {
 .storage-uninstall .setup-btn {
     align-self: flex-start;
 }
+
+/* THE FOLDER LIST FOLDS AWAY.
+ *
+ * A home directory lists about 130 folders. Leaving them all open pushes the Index
+ * button - and every control below it - off the bottom of the panel, so the list
+ * gets in the way of the thing it configures.
+ */
+.setup-folders {
+    border: 1px solid var(--sep);
+    border-radius: 9px;
+    margin-bottom: 14px;
+    overflow: hidden;
+}
+
+.setup-folders-summary {
+    padding: 10px 12px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg);
+    background: rgba(255, 255, 255, .03);
+    user-select: none;
+}
+
+.setup-folders-summary::-webkit-details-marker {
+    color: var(--dim);
+}
+
+.setup-folders[open] .setup-folders-summary {
+    border-bottom: 1px solid var(--sep);
+}
+
+/* The list itself scrolls rather than growing without bound. */
+.setup-folders .setup-list {
+    max-height: 46vh;
+    overflow-y: auto;
+}

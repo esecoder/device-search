@@ -471,6 +471,11 @@ def cmd_index(args) -> int:
     # PRUNE BEFORE EMBEDDING, not after. Deleted files would otherwise keep their vectors and
     # stay searchable forever — a deleted credential that still answers queries is precisely the
     # failure a user would never think to check for.
+    # DESELECTED FOLDERS LEAVE THE INDEX, not just the crawl list.
+    dropped = store.prune_outside([str(r) for r in roots])
+    if dropped:
+        print(f" pruned (out of scope): {dropped:,}")
+
     pruned = store.prune_missing()
     if pruned:
         print(f" pruned (gone) : {pruned:,}")

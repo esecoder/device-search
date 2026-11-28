@@ -578,7 +578,17 @@ const Setup = (() => {
     }
     // A PICKED FOLDER THAT MATCHED NOTHING IS NOT AN ERROR — it simply has no count yet, and
     // the "0 indexed" state is what tells the user it has not been crawled.
-    host.appendChild(list);
+    // COLLAPSIBLE, BECAUSE IT IS LONG. A home directory lists ~130 folders, and
+    // scrolling past them to reach the Index button - or anything below it - is the
+    // panel getting in the way of its own controls.
+    const details = document.createElement("details");
+    details.className = "setup-folders";
+    const summary = document.createElement("summary");
+    summary.className = "setup-folders-summary";
+    summary.textContent = `Folders included  ·  ${chosen.size} selected`;
+    details.appendChild(summary);
+    details.appendChild(list);
+    host.appendChild(details);
 
     // A BUTTON THAT OPENS THE MACOS PICKER, NOT A TEXT INPUT.
     //

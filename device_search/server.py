@@ -1653,11 +1653,32 @@ class Handler(BaseHTTPRequestHandler):
                 # With an estimate, because on a fresh install these are the only
                 # folders the setup screen can offer and "0 files" is not a choice
                 # anyone can make. Bounded walk: see estimate_folder.
+                # DO NOT WALK THE DISK UNLESS THERE IS NOTHING TO GO ON.
+                #
+                # `estimate_folder` walks Documents, Desktop and Downloads - and on
+                # macOS each of those is a TCC-protected folder, so the walk raises a
+                # permission dialog. Measured: opening Settings produced a stack of
+                # them, every time, because this ran on every open.
+                #
+                # The counts are only needed when the database is empty. Once anything
+                # is indexed the numbers are in it already, and walking the disk again
+                # to learn what the index already knows is both slower and intrusive.
+                empty = ENGINE.store.count() == 0
                 suggested = []
                 for f in (_P.home() / "Documents", _P.home() / "Desktop", _P.home() / "Downloads"):
-                    entry = {"path": str(f), "name": f.name, "exists": f.is_dir()}
-                    if entry["exists"]:
+                    entry = {"path": str(f), "name": f.name,
+                             "exists": empty and f.is_dir()}
+                    if empty and entry["exists"]:
                         entry.update(estimate_folder(str(f)))
+                    else:
+                        # From the index, without touching the filesystem.
+                        n = ENGINE.store.conn.execute(
+                            "SELECT COUNT(*), COALESCE(SUM(size),0) FROM documents "
+                            "WHERE path >= ? AND path < ?",
+                            (str(f) + "/", str(f) + "0")).fetchone()
+                        entry["exists"] = True
+                        entry["files"] = n[0]
+                        entry["bytes"] = n[1]
                     suggested.append(entry)
                 self._send(200, {"configured": configured,
                                  "indexed": ENGINE.store.roots_in_index(),
