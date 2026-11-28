@@ -958,10 +958,10 @@ class Engine:
                 "label": "Meaning search",
                 "covered": covered,
                 "total": whole,
-                "detail": f"{covered:,} of {whole:,} documents have been read for meaning",
+                "detail": f"Only {covered:,} of {whole:,} documents have been read for meaning",
                 "why": "Documents without vectors can still be found by keyword and by name, "
                        "but not by a question that shares no words with them.",
-                "action": {"label": "Index meaning", "panel": "ai"},
+                "action": {"label": "Index more", "panel": "ai"},
             })
 
         # 2. PICTURES

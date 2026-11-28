@@ -682,7 +682,25 @@ class Store:
                     # almost certainly ABOUT it while a 2 MB file that contains it once is probably
                     # not. This is not the recount the scan path does — counting occurrences
                     # needs the text, and the text is what we stopped fetching.
-                    hits.sort(key=lambda r: r[1])
+                    # RANKED BY OCCURRENCE FIRST, LENGTH SECOND.
+                    #
+                    # Length alone put a 946 KB notebook - the ORIGINAL SOURCE of the
+                    # fragment - at position 30 of 32, because it contains the string
+                    # once and is large. The reasoning ("a small file containing it is
+                    # probably about it") holds for the everyday case and fails
+                    # exactly when the answer is a long document, which is when the
+                    # user most needs it.
+                    #
+                    # Occurrences are counted in SQL over the candidate set only -
+                    # a few dozen rows - so this costs nothing next to the search.
+                    counts = {}
+                    for i, ln in hits:
+                        row = self.conn.execute(
+                            "SELECT (length(text) - length(replace(text, ?, ''))) / ? "
+                            "FROM documents WHERE id = ?",
+                            (literal, max(len(literal), 1), i)).fetchone()
+                        counts[i] = row[0] if row and row[0] else 1
+                    hits.sort(key=lambda r: (-counts.get(r[0], 1), r[1]))
                     return [(i, 1.0) for i, _ln in hits[:limit]]
                 # THE TRIGRAM ANSWERED, AND THE ANSWER WAS "NOTHING".
                 #
@@ -981,6 +999,51 @@ class Store:
             # the LIKE scan, which is slower and correct.
             self._tri_conn = False
         return self._tri_conn if self._tri_conn is not False else None
+
+    def trigram_gaps(self) -> list[int]:
+        """Document ids the code index does not contain.
+
+        MEASURED: 600,224 of 866,253 documents were in the index and the missing
+        266,029 were the FIRST ones - the id range started at 267,435. The resume
+        added the tail and assumed the head was present, so 31% of the corpus was
+        invisible to fragment search and looked like it was not on disk.
+
+        `trigram_ready` answers "does an index exist". This answers "is it complete",
+        which is the question that decides whether a fragment search can be trusted.
+        """
+        c = self._tri()
+        if c is None:
+            return []
+        have = {r[0] for r in c.execute("SELECT rowid FROM docs_tri")}
+        want = {r[0] for r in self.conn.execute("SELECT id FROM documents")}
+        return sorted(want - have)
+
+    def repair_trigram(self, batch: int = 20000, progress=None) -> int:
+        """Add the documents the index is missing, in batches.
+
+        Not a rebuild: a gap of one document should not cost nine minutes. The
+        rows are read from the main database and written to the second one in the
+        same batched shape `build_trigram` uses.
+        """
+        gaps = self.trigram_gaps()
+        if not gaps:
+            return 0
+        c = self._tri()
+        if c is None:
+            return 0
+        added = 0
+        for i in range(0, len(gaps), batch):
+            chunk = gaps[i:i + batch]
+            ph = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT id, text FROM documents WHERE id IN ({ph})", chunk).fetchall()
+            c.executemany("INSERT INTO docs_tri(rowid, text) VALUES (?, ?)",
+                          [(r[0], r[1] or "") for r in rows])
+            c.commit()
+            added += len(rows)
+            if progress:
+                progress(added, len(gaps))
+        return added
 
     def trigram_ready(self) -> bool:
         """True once the index HOLDS something. Asked once, then remembered.

@@ -436,6 +436,18 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
 
     results = run(plan["backends"])
 
+    # A SHORT, HIGH-CONFIDENCE LIST IS SHOWN WHOLE.
+    #
+    # `top_k` is a page size for a long list. When the exact backend finds 32 files
+    # containing a fragment, cutting at 25 drops the last seven - and the one it
+    # drops may be the only file that truly contains it. 32 is not a list that needs
+    # pagination; it is a complete answer.
+    #
+    # The cap keeps a pathological query from returning thousands.
+    _exact_n = len(results.get("exact") or [])
+    if _exact_n and _exact_n <= 100:
+        top_k = max(top_k, _exact_n)
+
     # STEP 4, THE REACT PART. If the routed backends found NOTHING, try the ones they skipped.
     # AND IT ONLY GOES ONE DIRECTION: it broadens, never narrows. A loop that can drop a
     # backend mid-query would make the tool's behaviour depend on its own earlier output in a way

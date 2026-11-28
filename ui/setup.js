@@ -255,6 +255,32 @@ const Setup = (() => {
     return;
   }
 
+  // ---- behaviour ------------------------------------------------------------
+  //
+  // THE WINDOW HIDES WHEN IT LOSES FOCUS, which is what makes it feel like a search
+  // box - and why it vanished when a permission dialog appeared or a screenshot tool
+  // took focus. This makes the trade-off visible and reversible.
+  {
+    const box2 = document.createElement("div");
+    box2.style.cssText = "display:flex;align-items:center;gap:8px;margin:4px 0 18px;";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.id = "stay-open";
+    cb.checked = localStorage.getItem("stayOpen") === "1";
+    cb.onchange = () => {
+      localStorage.setItem("stayOpen", cb.checked ? "1" : "0");
+      applyStayOpen();
+    };
+    const lab = document.createElement("label");
+    lab.htmlFor = "stay-open";
+    lab.textContent = "Keep the window open when I click elsewhere";
+    lab.style.cssText = "cursor:pointer;font-size:12.5px;color:var(--dim);";
+    box2.appendChild(cb);
+    box2.appendChild(lab);
+    host.appendChild(box2);
+  }
+
   // ---- folder tree with live cost ------------------------------------------
   //
   // Every folder shows what it would cost before anything is committed: how many
@@ -501,9 +527,37 @@ const Setup = (() => {
       if (!cands.has(p)) cands.set(p, { label: base(p), count: 0 });
     }
 
+    // A FOLDER INSIDE A CHECKED FOLDER IS ALREADY INDEXED.
+    //
+    // `~` was checked and its children were drawn unchecked, so the panel said four
+    // folders were searchable while a million files under them were. The user's
+    // words: "you can see how that could confuse a user".
+    //
+    // The truth is shown instead: inside a selected parent the row is ticked, marked
+    // with the parent that includes it, and not independently editable - because
+    // unticking it would not remove it from the index while the parent stays.
+    const coveredBy = (p) => {
+      for (const root of chosen) {
+        if (p !== root && p.startsWith(root.endsWith("/") ? root : root + "/")) return root;
+      }
+      return null;
+    };
+
     for (const [path, meta] of cands) {
-      list.appendChild(row(path, meta.label, chosen.has(path), meta.count,
-                           !meta.known, sizes.get(path) || 0));
+      const parent = coveredBy(path);
+      const r = row(path, meta.label, chosen.has(path) || !!parent, meta.count,
+                    !meta.known, sizes.get(path) || 0);
+      if (parent) {
+        r.dataset.covered = "1";
+        const cb = r.querySelector("input");
+        if (cb) { cb.disabled = true; cb.checked = true; }
+        const tag = document.createElement("span");
+        tag.className = "setup-covered";
+        tag.textContent = `inside ${base(parent)}`;
+        tag.title = `${path} is indexed because ${parent} is selected.`;
+        r.appendChild(tag);
+      }
+      list.appendChild(r);
     }
     // A COUNT OF WHAT IS ABOUT TO BE INDEXED. "Index these folders" gave no sense of whether
     // that is thirty seconds or three hours, and the only way to find out was to start it.
@@ -745,16 +799,39 @@ const Setup = (() => {
   // A message that says "index the pictures" and then drops the user on a folder
   // list has told them what to do and made them find it themselves. The panel
   // argument is what makes the button an answer rather than an instruction.
+  // KEEP THE WINDOW OPEN WHILE SETTINGS IS UP.
+  //
+  // The window hides when it loses focus - that is what makes it feel like a search
+  // box. But opening Settings and then touching anything else hid the whole app
+  // mid-task: picking a folder opens a native dialog, the picker takes focus, and the
+  // parent vanished. `set_busy` already tells the shell not to hide, so Settings
+  // holds it for as long as it is open.
+  let settingsOpen = false;
+  const setShellBusy = (busy) => {
+    try { window.__TAURI__.core.invoke("set_busy", { busy }); } catch (_) {}
+  };
+
+  // THE SHELL ALREADY KNOWS HOW TO NOT HIDE. It is the same flag that keeps the
+  // window up during indexing and permission prompts; "stay open" simply holds it.
+  function applyStayOpen() {
+    const stay = localStorage.getItem("stayOpen") === "1";
+    setShellBusy(stay || settingsOpen);
+  }
+
   function open(panel) {
-    if (panel && ["folders", "ai", "code", "media"].includes(panel)) {
+    if (panel && ["folders", "ai", "code", "media", "storage"].includes(panel)) {
       step = panel;
       render();
     }
     el("setup-overlay").classList.add("show");
+    settingsOpen = true;
+    applyStayOpen();
     refresh();
   }
   function close() {
     el("setup-overlay").classList.remove("show");
+    settingsOpen = false;
+    applyStayOpen();
     msgText = ""; msgKind = "";
     // FOCUS RETURNS TO THE SEARCH BOX. Closing a panel and leaving focus on the document means
     // the next keystroke does nothing at all, which reads as the app having frozen.
@@ -893,5 +970,5 @@ const Setup = (() => {
     if (e.target === ov) close();
   });
 
-  return { refresh, open, close, isOpen: () => el("setup-overlay")?.classList.contains("show") };
+  return { refresh, open, close, applyStayOpen, isOpen: () => el("setup-overlay")?.classList.contains("show") };
 })();
