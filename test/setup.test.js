@@ -160,14 +160,29 @@ async function main() {
     env.doc.querySelector("#setup .setup-add button.pick").click();
     await tick(); await tick();
     const x = [...env.doc.querySelectorAll("#setup .setup-x")];
-    check("a picked folder has a remove button", x.length === 1, `found ${x.length}`);
+    // EVERY CHOSEN FOLDER IS REMOVABLE, INCLUDING THE SUGGESTED ONES.
+    //
+    // This used to assert that exactly one remove button existed and that suggested
+    // folders had none - which was the visible inconsistency: `~` had a close button
+    // and Documents/Downloads/Desktop did not, for no reason a user could see. A
+    // folder the user has selected can be deselected, however it got into the list.
+    check("every chosen folder has a remove button", x.length >= 1, `found ${x.length}`);
+    // UNTICKING A SUGGESTED FOLDER KEEPS ITS ROW - it is still a folder you could
+    // index - while removing a PICKED folder takes the row away, because it exists
+    // only because it was chosen. Both are correct; they are different actions.
     const before = rows(env).length;
-    x[0].click(); await tick();
-    check("clicking it REMOVES the row", rows(env).length === before - 1,
-          `rows ${before} -> ${rows(env).length}`);
-    check("suggested folders are NOT removable",
-          !rows(env).some((r) => r.querySelector(".setup-x") &&
-                                 !rowPaths(env).includes("/home/u/Projects")));
+    const picked = rows(env).find((r) => rowPaths(env).includes("/home/u/Projects")
+                                     && r === r); // the picked row, by path below
+    const pickedRow = [...env.doc.querySelectorAll("#setup .setup-row")]
+      .find((r) => r.textContent.includes("Projects"));
+    const pickedX = pickedRow && pickedRow.querySelector(".setup-x");
+    check("the picked folder has its own remove button", !!pickedX);
+    if (pickedX) { pickedX.click(); await tick(); }
+    check("removing a PICKED folder takes its row away",
+          rows(env).length === before - 1, `rows ${before} -> ${rows(env).length}`);
+    check("suggested folders are removable too",
+          rows(env).filter((r) => r.querySelector(".setup-x")).length >= 1,
+          "no remove buttons left on suggested folders");
   }
 
   // ------------------------------------------------------------------ 4

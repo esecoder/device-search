@@ -60,6 +60,7 @@ const Setup = (() => {
 
   // Folder sizes, fetched once. See the note in the folders step.
   const sizesCache = new Map();
+const childrenCache = new Map();
   let sizesAsked = false;
 
   // Folder tree state: which parent is being shown, and which folders are ticked.
@@ -543,17 +544,17 @@ const Setup = (() => {
       return null;
     };
 
-    // THE SELECTED FOLDERS STAY VISIBLE. EVERYTHING ELSE FOLDS AWAY.
+    // EACH SELECTED FOLDER OWNS ITS CHILDREN.
     //
-    // A home directory lists ~130 folders. Leaving them all open pushed the Index
-    // button and everything below it off the panel - but folding the WHOLE list hid
-    // the folders the user had actually chosen, which are the ones that matter.
+    // The list was flat: a selected root, then one global "other folders" section
+    // holding its siblings. So `Documents` had no children under it, `eseudom` had a
+    // section that was not its own, and every row carried "inside eseudom" because
+    // everything on screen happened to live under the same parent.
     //
-    // So: the selected roots are drawn first and always visible. Every other folder,
-    // including children of a selected root, goes in a collapsible section beneath
-    // them, for cherry-picking what to include.
-    const buildRow = (path, meta) => {
-      const parent = chosen.has(path) ? null : coveredBy(path);
+    // Now a root is drawn, and directly beneath it, indented, its own immediate
+    // children - folded away unless the user opens them to choose more precisely.
+    const buildRow = (path, meta, parentPath) => {
+      const parent = parentPath ? coveredBy(path) : null;
       const r = row(path, meta.label, chosen.has(path) || !!parent, meta.count,
                     !meta.known, sizes.get(path) || 0);
       if (parent) {
@@ -562,34 +563,82 @@ const Setup = (() => {
         if (cb) { cb.disabled = true; cb.checked = true; }
         const tag = document.createElement("span");
         tag.className = "setup-covered";
-        tag.textContent = `inside ${base(parent)}`;
+        tag.textContent = "included";
         tag.title = `${path} is indexed because ${parent} is selected.`;
         r.appendChild(tag);
       }
       return r;
     };
 
-    const entries = [...cands.entries()];
-    const picked = entries.filter(([p]) => chosen.has(p));
-    const others = entries.filter(([p]) => !chosen.has(p));
+    const rootsShown = [...chosen];
+    for (const rootPath of rootsShown) {
+      // A CHOSEN ROOT IS ALWAYS REMOVABLE, AND ALWAYS HAS A NUMBER.
+      //
+      // Two inconsistencies were visible on screen: `eseudom` had a close button and
+      // no count, while Documents and Downloads had neither - because "removable" was
+      // decided by whether the folder came from the server's suggestions, and the
+      // count came from the same place. A folder the user has SELECTED should behave
+      // the same however it got there.
+      const meta = Object.assign({ label: base(rootPath), count: 0, known: true },
+                                 cands.get(rootPath) || {});
+      const kidsKnown = childrenCache.get(rootPath);
+      if (!meta.count && kidsKnown && kidsKnown.length) {
+        meta.count = kidsKnown.reduce((a, k) => a + (k.files || 0), 0);
+      }
+      // `known` READS AS "found in the index", BUT `row()` USES IT AS "removable"
+      // INVERTED - `!meta.known` is passed as the removable flag. A chosen folder is
+      // removable, so this must be FALSE. Set true, every root lost its close button.
+      meta.known = false;
+      list.appendChild(buildRow(rootPath, meta, null));
 
-    for (const [path, meta] of picked) list.appendChild(buildRow(path, meta));
+      // The children, fetched once per root and cached.
+      if (!childrenCache.has(rootPath)) {
+        childrenCache.set(rootPath, null);      // null = asked, not yet answered
+        api("/api/folders?path=" + encodeURIComponent(rootPath)).then((fr) => {
+          childrenCache.set(rootPath, (fr && fr.folders) || []);
+          render();
+        }).catch(() => childrenCache.set(rootPath, []));
+      }
+      const kids = childrenCache.get(rootPath) || [];
+      if (!kids.length) continue;
 
-    if (others.length) {
+      const det = document.createElement("details");
+      det.className = "setup-kids";
+      const sum = document.createElement("summary");
+      sum.className = "setup-kids-summary";
+      sum.textContent = `${kids.length} folder${kids.length === 1 ? "" : "s"} inside`;
+      det.appendChild(sum);
+
+      const inner = document.createElement("div");
+      inner.className = "setup-list";
+      for (const k of kids) {
+        sizes.set(k.path, k.index_bytes || sizes.get(k.path) || 0);
+        inner.appendChild(buildRow(k.path, {
+          label: k.name || base(k.path), count: k.files || 0, known: true,
+        }, rootPath));
+      }
+      det.appendChild(inner);
+      list.appendChild(det);
+    }
+
+    // FOLDERS THAT ARE AVAILABLE BUT NOT SELECTED go at the end, folded.
+    const otherPaths = [...cands.keys()].filter((p) => !chosen.has(p)
+                                && !rootsShown.some((r) => p.startsWith(r + "/")));
+    if (otherPaths.length) {
       const more = document.createElement("details");
       more.className = "setup-more";
       const sum = document.createElement("summary");
       sum.className = "setup-more-summary";
-      sum.textContent = `${others.length} other folder`
-                      + `${others.length === 1 ? "" : "s"} \u2014 open to choose more`;
+      sum.textContent = `${otherPaths.length} other folder`
+                      + `${otherPaths.length === 1 ? "" : "s"} \u2014 open to choose more`;
       more.appendChild(sum);
-
       const inner = document.createElement("div");
       inner.className = "setup-list";
-      for (const [path, meta] of others) inner.appendChild(buildRow(path, meta));
+      for (const p of otherPaths) inner.appendChild(buildRow(p, cands.get(p), null));
       more.appendChild(inner);
       list.appendChild(more);
     }
+
     // A COUNT OF WHAT IS ABOUT TO BE INDEXED. "Index these folders" gave no sense of whether
     // that is thirty seconds or three hours, and the only way to find out was to start it.
     const known = [...chosen].map((p) => cands.get(p)).filter((m) => m && m.count);
@@ -726,7 +775,14 @@ const Setup = (() => {
     foot.className = "setup-foot";
     const go = document.createElement("button");
     go.className = "primary";
-    go.textContent = busy ? "Starting…" : "Index these folders";
+    // SAY WHAT IT DOES. "Index these folders" does not name the folders - the ones
+    // ticked above - and it reads as a command with no object. When everything
+    // selected is already in the index it should offer to look for changes rather
+    // than to index from scratch.
+    const anyUnindexed = [...chosen].some((p) => !(cands.get(p) || {}).count);
+    go.textContent = busy ? "Starting…"
+                   : anyUnindexed ? `Index ${chosen.size} folder${chosen.size === 1 ? "" : "s"}`
+                   : "Scan for changes";
     // AND THE NEXT STEP IS OFFERED HERE rather than only in a footer link, because the
     // moment a user has chosen folders is the moment they are most likely to accept or decline
     // connecting a model. Asking later means asking someone who has moved on.

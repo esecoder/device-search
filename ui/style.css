@@ -1175,3 +1175,39 @@ kbd {
     max-height: 46vh;
     overflow-y: auto;
 }
+
+/* CHILDREN OF A SELECTED FOLDER.
+ *
+ * Drawn beneath the folder they belong to and indented, so the hierarchy is visible
+ * rather than implied. Folded by default: the chosen folders are what the panel is
+ * about, and a home directory has 127 children.
+ */
+.setup-kids {
+    margin: 2px 0 8px 26px;
+    border-left: 1px solid var(--sep);
+    padding-left: 10px;
+}
+
+.setup-kids-summary {
+    padding: 5px 4px;
+    cursor: pointer;
+    font-size: 11.5px;
+    color: var(--dim);
+    user-select: none;
+    list-style: none;
+}
+
+.setup-kids-summary::before {
+    content: "▸ ";
+    display: inline-block;
+    transition: transform .15s ease;
+}
+
+.setup-kids[open] > .setup-kids-summary::before {
+    content: "▾ ";
+}
+
+.setup-kids .setup-list {
+    max-height: 34vh;
+    overflow-y: auto;
+}
