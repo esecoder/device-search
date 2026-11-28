@@ -72,7 +72,16 @@ const AI = (() => {
   // to put its controls in the same list as the folders — that is what was wrong the first time
   // — but to make the model a STEP drawn into a container the panel controls.
   let host_el = null;
-  function render(selectedId) {
+
+  // THE MESSAGE SURVIVES THE REDRAW.
+  //
+  // `render()` rebuilds the whole form, including `#ai-msg`, and left it empty.
+  // `connect()` set a note and THEN called render, so the outcome was destroyed by
+  // the redraw: the key field cleared (by design, it is write-only) and nothing
+  // else happened. On success there was no message at all.
+  let pendingMsg = { text: "", kind: "" };
+  function render(selectedId, message, kind) {
+    if (message !== undefined) pendingMsg = { text: message || "", kind: kind || "" };
     const host = host_el || el("ai");
     if (!host) return;
     host.textContent = "";
@@ -89,9 +98,11 @@ const AI = (() => {
     host.appendChild(sub);
 
     const msg = document.createElement("div");
-    msg.id = "ai-msg";
-    msg.className = "setup-msg";
-    host.appendChild(msg);
+      msg.id = "ai-msg";
+      msg.className = "setup-msg"
+                    + (pendingMsg.kind ? " " + pendingMsg.kind : "");
+      msg.textContent = pendingMsg.text || "";
+      host.appendChild(msg);
 
     // ---------------------------------------------------------------- provider
     const list = document.createElement("div");
@@ -238,8 +249,7 @@ const AI = (() => {
     const save = await api("/api/llm", { method: "POST", body });
     if (!save.ok) {
       busy = false;
-      note(`Could not save: ${save.error}`, "err");
-      render(p.id);
+      render(p.id, `Could not save: ${save.error || "the engine did not answer"}`, "err");
       return;
     }
     note("Saved. Testing the connection\u2026");
@@ -250,14 +260,15 @@ const AI = (() => {
       announce();
       // STAYS ON SCREEN ON SUCCESS. It is a step inside Settings now, and closing it would
       // drop the user back into the app with no confirmation of what just happened.
-      render(p.id);
+        render(p.id, `Connected — ${test.model || body.model || "the model"} answered.`, "ok");
       return;
     }
     // THE FAILURE STAYS ON SCREEN WITH THE REASON. Closing the panel and writing the error
     // somewhere else is how a user ends up believing it worked.
-    note(`Saved, but the connection failed: ${test.reason}`
-         + (test.detail ? ` (${String(test.detail).slice(0, 90)})` : ""), "err");
-    render(p.id);
+      render(p.id,
+             `Saved, but the connection failed: ${test.reason || "no reason given"}`
+             + (test.detail ? ` (${String(test.detail).slice(0, 120)})` : ""),
+             "err");
   }
     // A STEP, NOT A PANEL. No overlay, no shortcut, no footer link of its own — Settings
     // owns those, and this is one of its two steps. It renders into whatever container it is
