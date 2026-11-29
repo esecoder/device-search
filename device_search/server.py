@@ -681,7 +681,14 @@ class Engine:
         # returned either way, every claim carries a citation, and the answer renders above its
         # own evidence. A wrong answer is checkable in one glance.
         kind_now = trace.get("plan", {}).get("kind")
-        wants_answer = ask and (kind_now == "question" or ask == "force")
+        # A FILTER IS A QUESTION WHETHER OR NOT IT READS LIKE ONE.
+        #
+        # "files from last week" is routed as prose - it is a noun phrase, not a
+        # sentence - so this was false, and the filter returned 400 files with no line
+        # saying so. The kind describes the phrasing; the answer describes the result,
+        # and a filter's result is a number worth stating.
+        _pure = bool((trace.get("meta") or {}).get("pure_filter"))
+        wants_answer = ask and (kind_now == "question" or ask == "force" or _pure)
         # A FILTER THAT FOUND NOTHING OWNS THE ANSWER.
         #
         # "what did I change today" parses to a date filter, the filter found nothing
@@ -1356,9 +1363,21 @@ class Engine:
                 _days = int(_age // 86400)
                 _age_reason = (f"The index is {_days} day{'s' if _days != 1 else ''} old, "
                                f"so files changed since then are not searchable yet.")
-                if not stale.get("stale"):
-                    stale = {"stale": True, "severity": "outdated",
-                             "reason": _age_reason, "age_seconds": int(_age)}
+                # INDEX AGE OUTRANKS COVERAGE, AND THAT IS A DECISION.
+                #
+                # Both can be true. Coverage is a fact about how much was ever embedded:
+                # it is permanent until hours of embedding run, it says nothing about
+                # whether THIS result is right, and it therefore cannot guide an action.
+                # Index age means the corpus is missing what happened recently, which is
+                # what people search for, and it is fixed by a sixteen-second pass.
+                #
+                # The banner has room for one reason. The one that changes what the user
+                # should do goes first; the permanent one follows in the same message
+                # rather than replacing it.
+                _coverage = stale.get("reason") if stale.get("stale") else ""
+                stale = {"stale": True, "severity": "outdated",
+                         "reason": _age_reason + (f" {_coverage}" if _coverage else ""),
+                         "age_seconds": int(_age)}
         except Exception:
             pass
 

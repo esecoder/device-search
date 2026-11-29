@@ -289,7 +289,25 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
            top_k: int = 10, explain: bool = False) -> tuple[list[Candidate], dict]:
     """Classify -> route -> run -> observe -> broaden if empty -> merge -> optionally rerank."""
     plan = classify(query)
+
+    # SEARCH THE WORDS THAT ARE LEFT, NOT THE WORDS THE FILTER ATE.
+    #
+    # "files from last week about retries" parses to a date range plus "retries".
+    # The backends were given the WHOLE sentence, so path and semantic also matched
+    # "last" - measured: "files from last week" returned lodash's `last.js` four
+    # times, a JavaScript function for the last array element, because its filename
+    # contains a word the date parser had already consumed.
+    #
+    # The filter owns its words. What remains is the subject.
+    from .metadata import parse as _parse_text
+    _f_early = _parse_text(query)
+    text_query = query
+    if _f_early:
+        _left = (_f_early.get("_leftover") or "").strip()
+        if _left:
+            text_query = _left
     trace = {"plan": plan, "backend_counts": {}, "broadened": False, "llm": {}}
+    trace["text_query"] = text_query
 
     def run(backends: list[str]) -> dict[str, list[tuple[int, float]]]:
         out: dict[str, list[tuple[int, float]]] = {}
@@ -369,9 +387,9 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
                     out[b] = store.exact_search(plan.get("literal") or query,
                                                 limit=PER_BACKEND)
             elif b == "path":
-                out[b] = store.path_search(query, limit=PER_BACKEND)
+                out[b] = store.path_search(text_query, limit=PER_BACKEND)
             elif b == "keyword":
-                out[b] = store.keyword_search(query, limit=PER_BACKEND)
+                out[b] = store.keyword_search(text_query, limit=PER_BACKEND)
             elif b == "semantic":
                 if semantic is None:
                     continue
@@ -430,7 +448,7 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
                 #
                 # IT HELPS ON ONE AND HURTS ON THE OTHER, and neither threshold can tell them
                 # apart. 5 is the smallest cap that keeps the paraphrase gain.
-                out[b] = semantic.search(query, limit=SEMANTIC_FUSION_CAP)
+                out[b] = semantic.search(text_query, limit=SEMANTIC_FUSION_CAP)
             trace["backend_counts"][b] = len(out.get(b, []))
         return out
 

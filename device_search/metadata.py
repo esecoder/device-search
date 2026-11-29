@@ -230,7 +230,15 @@ _FILLER = {"file", "files", "folder", "folders", "document", "documents", "stuff
            "something", "anything", "the", "a", "an", "of", "in", "on", "with", "and",
            "my", "me", "all", "any", "some", "list", "show", "find", "get", "give",
            "what", "which", "are", "is", "that", "there", "over", "under", "than",
-           "bigger", "larger", "smaller", "less", "more", "between", "older", "newer"}
+           "bigger", "larger", "smaller", "less", "more", "between", "older", "newer",
+           # PREPOSITIONS THAT CARRY A FILTER. "files from last week" leaves "files
+           # from", and "from" is not a subject - but it was counted as one, so the
+           # query stayed a text search and matched lodash's `last.js` for the word
+           # "last" instead of answering the date range the filter had already parsed.
+           "from", "since", "until", "till", "past", "after", "before", "during",
+           "last", "this", "next", "ago", "week", "weeks", "month", "months", "year",
+           "years", "day", "days", "hour", "hours", "recent", "recently", "latest",
+           "about", "regarding", "containing", "mentioning", "related", "to", "for"}
 
 
 # WHEN THE QUERY IS ABOUT TIME, THE VERBS ARE ABOUT TIME TOO.
