@@ -2015,6 +2015,21 @@ def _write_token() -> str:
 
 def serve(port: int = DEFAULT_PORT, open_ui: bool = True) -> None:
     global ENGINE
+    # CLAIM THE PORT BEFORE WRITING THE TOKEN, OR A LOSING DAEMON STEALS IT.
+    #
+    # `_write_token()` ran here, before the socket was bound. A daemon that failed to
+    # bind - which happens whenever a second one starts, and the supervisor makes that
+    # possible - still overwrote the token file on its way to exiting. The surviving
+    # daemon held the OLD token and the file held the DEAD one's, so every
+    # authenticated request answered 401 "bad or missing token" while /api/health, which
+    # needs no token, answered 200 and made the app look healthy.
+    #
+    # Binding first makes the loser fail before it can touch anything.
+    try:
+        httpd_probe = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError as e:
+        print(f" cannot bind 127.0.0.1:{port} ({e}); another instance owns it")
+        raise SystemExit(2)
     token = _write_token()
 
     # BIND FIRST, INITIALISE AFTER.
@@ -2155,7 +2170,7 @@ def serve(port: int = DEFAULT_PORT, open_ui: bool = True) -> None:
     threading.Thread(target=_repair_loop, daemon=True).start()
     threading.Thread(target=_wal_loop, daemon=True).start()
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = httpd_probe
     httpd.token = token
     # THE BANNER MUST NOT TOUCH THE ENGINE. It is printed the moment the socket is
     # bound, and the engine is still being built on the boot thread - so reading

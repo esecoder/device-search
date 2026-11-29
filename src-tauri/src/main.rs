@@ -293,6 +293,35 @@ pub fn run() {
             let child = ensure_daemon(&handle);
             *app.state::<Daemon>().0.lock().unwrap() = child;
 
+            // SUPERVISE THE DAEMON, BECAUSE EVERYTHING DEPENDS ON IT.
+            //
+            // `ensure_daemon` ran ONCE, here. If the daemon exited for any reason - a
+            // crash, the machine reclaiming memory, a user or a script killing it -
+            // nothing noticed, and the app kept showing "daemon unreachable" forever.
+            // Measured: the app was running, the daemon was not, and the window still
+            // said the engine had failed to start. Only relaunching the whole app
+            // recovered it.
+            //
+            // This checks every few seconds. It is deliberately dumb: if no daemon is
+            // listening, try to start one. `ensure_daemon` already refuses to start a
+            // second one, so a healthy system costs one TCP connect.
+            let sup = handle.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if daemon_is_up() {
+                    continue;
+                }
+                // Give a dying process a moment to release the port before racing it.
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                if daemon_is_up() {
+                    continue;
+                }
+                if let Some(c) = ensure_daemon(&sup) {
+                    eprintln!("daemon was not running; restarted it (pid {})", c.id());
+                    *sup.state::<Daemon>().0.lock().unwrap() = Some(c);
+                }
+            });
+
             // ---- tray -------------------------------------------------------
             // THE TRAY IS THE APP'S PRESENCE. With no dock icon and no window on screen,
             // the tray is the only thing telling the user it is running — and the only way to
