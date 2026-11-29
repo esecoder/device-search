@@ -808,7 +808,20 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     # unindexed binaries to find approximately them is not answering the question,
     # and it took long enough to hang the request for two minutes and hold 944 MB.
     # The exact answer for a literal miss is the miss itself.
-    if not cands and len(query.strip()) >= 4 and trace.get("plan", {}).get("kind") != "literal":
+    # NOT FOR A PURE FILTER, AND NOT FOR A LITERAL.
+    #
+    # "what did I change today" is a date filter with no content words. With no
+    # candidates, this ran - reading up to 48 MB from each of 947 unindexed files,
+    # with the time budget checked BETWEEN files rather than during a read. Measured:
+    # the request hung for ELEVEN MINUTES on one large file while `config.py` answered
+    # in 0.7s.
+    #
+    # A filter has nothing to grep for. Its answer is the set of files that satisfy it,
+    # and that set is empty or it is not.
+    _pure_filter = bool((trace.get("meta") or {}).get("pure_filter"))
+    if (not cands and len(query.strip()) >= 4
+            and trace.get("plan", {}).get("kind") not in ("literal", "empty")
+            and not _pure_filter):
         try:
             for _item in store.grep_skipped(query, limit=15):
                 if isinstance(_item, tuple) and len(_item) == 3 and isinstance(_item[2], dict):

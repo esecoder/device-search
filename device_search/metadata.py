@@ -233,6 +233,24 @@ _FILLER = {"file", "files", "folder", "folders", "document", "documents", "stuff
            "bigger", "larger", "smaller", "less", "more", "between", "older", "newer"}
 
 
+# WHEN THE QUERY IS ABOUT TIME, THE VERBS ARE ABOUT TIME TOO.
+#
+# "what did I change today" is a time filter plus the sentence that asks for it. The
+# leftover is "what did i change", and "change" is not a content word there - it is the
+# question. Measured: it was searched as text, and eight unrelated files appeared under
+# "Matches" because one of them contained the word "Change".
+#
+# These are only noise IN THE PRESENCE OF A TIME FILTER. "how do I change the config"
+# has no time filter, and "change" is the subject of that question.
+_TIME_VERBS = {
+    "change", "changed", "changing", "changes", "modify", "modified", "modifying",
+    "edit", "edited", "editing", "update", "updated", "updating", "touch", "touched",
+    "create", "created", "creating", "add", "added", "adding", "delete", "deleted",
+    "remove", "removed", "write", "written", "wrote", "save", "saved", "did", "do",
+    "does", "have", "has", "had", "was", "were", "been", "i", "i've", "ive", "we",
+}
+
+
 def has_text_query(f: dict) -> bool:
     """True when the filters did not consume the whole query.
 
@@ -240,8 +258,11 @@ def has_text_query(f: dict) -> bool:
     "10gb files" returned files containing the word "files": the size filter matched nothing,
     the text search matched the noun, and the fusion let the noun win.
     """
-    left = (f or {}).get("_leftover", "")
-    return any(w not in _FILLER and len(w) > 1 for w in left.split())
+    f = f or {}
+    words = [w for w in f.get("_leftover", "").split() if len(w) > 1]
+    if f.get("since") or f.get("until"):
+        words = [w for w in words if w not in _TIME_VERBS]
+    return any(w not in _FILLER for w in words)
 
 
 def explain_empty(store, f: dict, hits: int) -> str:

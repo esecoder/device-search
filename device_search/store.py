@@ -402,7 +402,11 @@ class Store:
                 # care — `mongod` is a binary and a user may still want to know it exists. Reading
                 # as text with errors="replace" would work but is 10x slower on 200 MB.
                 with open(path, "rb") as fh:
-                    blob = fh.read(48 * 1024 * 1024) # capped: 200 MB binaries are not text
+                    # 8 MB, NOT 48. The time budget is checked between FILES, so a
+                    # single large read is not bounded by it - measured, a request hung
+                    # for eleven minutes on one file. A string worth grepping for is
+                    # not 40 MB into a binary, and 8 MB covers a large log.
+                    blob = fh.read(8 * 1024 * 1024)
                 if rx.search(blob.decode("utf-8", "replace")):
                     out.append((path, size, None))
                     if len(out) >= limit:
