@@ -122,6 +122,28 @@ Measured on 866,000 documents. If a change makes any of these worse, it is wrong
 
 ## Retrieval
 
+### LATER: a pure filter still runs every text backend
+
+Measured on "files from last week" and "all the .md files":
+
+    pure_filter : True
+    backends    : {'keyword': 400, 'exact': 0, 'path': 400}
+
+`has_text_query()` has already decided there is no subject - every remaining word is
+filler ("files from", "all the files"). The backends are called anyway, with that
+filler as the query, and return 800 rows that cannot outrank the filter only because
+`meta` is weighted 6.0. Two costs, neither of them visible in the result:
+
+  time      the searches are pure overhead on every filter query
+  honesty   they are fused into the list, so a filter's rows are ranked against
+            results for the word "files" rather than standing alone
+
+THE FIX: when `pure_filter` is true, skip every text backend. Not weight them lower -
+do not run them. Then the filter's result is the result.
+
+This is the same class as the other faults in this file: a decision made correctly in
+one place (`has_text_query`) and not applied where it matters.
+
 **A MATCH BY NAME IS NOT A MATCH BY CONTENT.** `lexical` includes `path`, so a file
 whose NAME contains the words was drawn under "your words are in these files" - and
 `Retry.php` contained the phrase zero times. Rows now carry a narrower `content` flag
