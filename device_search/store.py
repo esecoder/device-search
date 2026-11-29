@@ -326,8 +326,15 @@ class Store:
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='skipped'"
         ).fetchone():
             self.conn.execute("""CREATE TABLE IF NOT EXISTS skipped (
-                path TEXT PRIMARY KEY, size INTEGER, reason TEXT, seen REAL)""")
+                path TEXT PRIMARY KEY, size INTEGER, reason TEXT, seen REAL, mtime REAL)""")
             self.conn.commit()
+        else:
+            # A TABLE CREATED BEFORE `mtime` EXISTED. ALTER, do not recreate: the rows
+            # are the only record of files too large to index.
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(skipped)")}
+            if "mtime" not in cols:
+                self.conn.execute("ALTER TABLE skipped ADD COLUMN mtime REAL")
+                self.conn.commit()
         self._skipped_ready = True
 
     def record_skipped(self, items: list) -> int:
@@ -335,11 +342,19 @@ class Store:
         if not items:
             return 0
         now = time.time()
+        # ITEMS ARE `(path, size, reason, mtime)`. The timestamp is not optional in spirit:
+        # without it "files over 100 MB modified today" can only half apply itself, and a
+        # filter that silently drops half of itself is a wrong answer that looks right.
+        rows = []
+        for item in items:
+            p_, sz_, why_ = item[0], item[1], item[2]
+            mt_ = float(item[3]) if len(item) > 3 and item[3] else None
+            rows.append((str(p_), int(sz_), why_, now, mt_))
         self.conn.executemany(
-            "INSERT INTO skipped(path,size,reason,seen) VALUES (?,?,?,?) "
+            "INSERT INTO skipped(path,size,reason,seen,mtime) VALUES (?,?,?,?,?) "
             "ON CONFLICT(path) DO UPDATE SET size=excluded.size, reason=excluded.reason, "
-            "seen=excluded.seen",
-            [(str(p), int(sz), why, now) for p, sz, why in items])
+            "seen=excluded.seen, mtime=excluded.mtime",
+            rows)
         self.conn.commit()
         return len(items)
 

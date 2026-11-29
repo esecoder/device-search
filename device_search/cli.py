@@ -462,6 +462,24 @@ def cmd_index(args) -> int:
     store.set_meta("index_format", INDEX_FORMAT)
     store.conn.commit()
 
+    # WRITE THE FILES THE CRAWL COULD NOT INDEX, WITH THEIR TIMESTAMPS.
+    #
+    # They were collected into `stats.missing` and then dropped on the floor: the
+    # `skipped` table still held rows from a single backfill months earlier, so
+    # "files over 100 MB" answered from a snapshot of a machine that no longer exists.
+    #
+    # A file too large to read is not invisible. It has a name, a size and a date, and
+    # those are exactly what someone searching for it is looking for.
+    _s = getattr(walk, "stats", None)
+    if _s is not None:
+        try:
+            _n = store.record_skipped(_s.missing)
+            store.prune_skipped()
+            if _n:
+                print(f" recorded {_n:,} unindexed files with their timestamps")
+        except Exception as e:
+            print(f" could not record unindexed files: {type(e).__name__}: {e}")
+
     stats = getattr(walk, "stats", None)
     print()
     if stats:

@@ -363,10 +363,43 @@ def count(store, f: dict) -> int:
     if not where:
         return 0
     try:
-        return store.conn.execute(
+        n = store.conn.execute(
             "SELECT COUNT(*) FROM documents WHERE " + " AND ".join(where), args).fetchone()[0]
     except Exception:
-        return 0
+        n = 0
+    # AND THE FILES TOO LARGE TO BE IN `documents` AT ALL.
+    #
+    # "over 100 MB" is a question whose every answer lives in the skipped table - the
+    # index stops at 2 MB, so `documents` structurally cannot contain one. Counting only
+    # `documents` reported 0 while `run()` was returning ten rows, and the sentence above
+    # the list said "No file size >= 100 MB, modified today."
+    try:
+        w2, a2 = _where_skipped(f)
+        if w2:
+            n += store.conn.execute(
+                "SELECT COUNT(*) FROM skipped WHERE " + " AND ".join(w2), a2).fetchone()[0]
+    except Exception:
+        pass
+    return n
+
+
+def _where_skipped(f: dict) -> tuple[list, list]:
+    """The same filter against the skipped table, which knows size and time but no text."""
+    where, args = [], []
+    if "min_bytes" in f:
+        where.append("size >= ?"); args.append(f["min_bytes"])
+    if "max_bytes" in f:
+        where.append("size <= ?"); args.append(f["max_bytes"])
+    if "ext" in f:
+        where.append("LOWER(path) LIKE ?"); args.append(f"%{f['ext']}")
+    if "since" in f:
+        # A NULL mtime cannot satisfy a date range, and must not be guessed at. Rows
+        # written before the column existed are therefore excluded from date queries and
+        # still counted by size alone - which is the honest half of an answer.
+        where.append("mtime IS NOT NULL AND mtime >= ?"); args.append(f["since"])
+    if "until" in f:
+        where.append("mtime IS NOT NULL AND mtime < ?"); args.append(f["until"])
+    return where, args
 
 
 def _where(f: dict) -> tuple[list, list]:
@@ -426,19 +459,11 @@ def run(store, f: dict, limit: int = 40) -> list[tuple]:
     # returns a confident empty answer to a question whose answer is on disk.
     try:
         store._ensure_skipped()
-        where2 = []
-        args2 = list(args[:-1]) # drop the LIMIT already appended
-        if "min_bytes" in f:
-            where2.append("size >= ?"); args2_extra = [f["min_bytes"]]
-        else:
-            args2_extra = []
-        if "max_bytes" in f:
-            where2.append("size <= ?"); args2_extra.append(f["max_bytes"])
-        if "ext" in f:
-            where2.append("LOWER(path) LIKE ?"); args2_extra.append(f"%{f['ext']}")
-        # `since`/`until` are NOT applied here: the skipped table does not store mtime for
-        # every entry, and filtering on a column that is mostly NULL would silently drop the
-        # files that ARE searchable. Reported rather than faked.
+        # ONE PREDICATE, SHARED WITH count(), so rows and number cannot disagree.
+        # It applies size, extension AND the date range - the date half was dropped
+        # before because the column did not exist, which meant ten files from any date
+        # were offered as an answer to "modified today".
+        where2, args2_extra = _where_skipped(f)
         if where2:
             sql2 = f"SELECT path FROM skipped WHERE {' AND '.join(where2)}"
             for (path,) in store.conn.execute(sql2, args2_extra).fetchall():

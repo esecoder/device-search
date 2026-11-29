@@ -42,13 +42,13 @@ class CrawlStats:
     # unactionable, which is barely better than not having it.
     missing: list = field(default_factory=list)
 
-    def skip(self, reason: str, path: str = "", size: int = 0) -> None:
+    def skip(self, reason: str, path: str = "", size: int = 0, mtime: float = 0.0) -> None:
         self.skipped[reason] = self.skipped.get(reason, 0) + 1
         # ONLY THE REASONS A USER CAN ACT ON. `unchanged` is a success (the file is already
         # indexed) and `empty` is a property of the file, not a failure to index it. Listing them
         # would bury the 150 that actually matter under thousands that do not.
         if path and reason in ("too_large", "read_failed", "media_no_text", "no_text_content"):
-            self.missing.append((path, size, reason))
+            self.missing.append((path, size, reason, mtime))
 
     def report(self) -> str:
         lines = [
@@ -287,6 +287,14 @@ def walk(roots: list[Path], include_deps: bool = False, progress_every: int = 20
                 else:
                     text = _read_text(p)
                     method = "utf8"
+                    if text is None and st.st_size > MAX_FILE_BYTES:
+                        # `_read_text` reads the whole file and then returns None, so a
+                        # 500 MB binary was loaded into memory to discover it should not
+                        # be - and was counted as `read_failed`, the same bucket as a
+                        # permission error. The size is the reason, and it is recorded
+                        # with a timestamp so "over 100 MB modified today" can answer.
+                        stats.skip("too_large", str(p), int(st.st_size), float(st.st_mtime))
+                        continue
                     if text is None:
                         stats.errors += 1
                         stats.skip("read_failed")

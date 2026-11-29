@@ -299,9 +299,15 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     # contains a word the date parser had already consumed.
     #
     # The filter owns its words. What remains is the subject.
-    from .metadata import parse as _parse_text
+    from .metadata import parse as _parse_text, has_text_query as _has_text
     _f_early = _parse_text(query)
     text_query = query
+    # DECIDED HERE, BEFORE `run()`, BECAUSE `run()` NEEDS IT.
+    #
+    # Computing it in the metadata block below meant `run()` had already executed with
+    # an empty trace - the check was correct and inert, which is the same shape as the
+    # lexical-before-semantic ordering fault recorded further down.
+    pure_filter_early = bool(_f_early) and not _has_text(_f_early)
     if _f_early:
         _left = (_f_early.get("_leftover") or "").strip()
         if _left:
@@ -311,6 +317,20 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
 
     def run(backends: list[str]) -> dict[str, list[tuple[int, float]]]:
         out: dict[str, list[tuple[int, float]]] = {}
+
+        # A FILTER WITH NO SUBJECT HAS NOTHING FOR THE TEXT BACKENDS TO DO.
+        #
+        # `has_text_query()` has already decided the remaining words are filler - "files
+        # from", "all the files". The backends were called anyway with that filler and
+        # returned 800 rows, which lost to the filter only because `meta` is weighted 6.0.
+        # Two costs, neither visible in the output: the searches are pure overhead, and
+        # the filter's rows are ranked against results for the word "files".
+        #
+        # Measured on "files from last week": keyword 400, path 400, and not one of them
+        # in the answer. A decision made correctly in one place is now applied where it
+        # matters.
+        if pure_filter_early:
+            return out
         # LEXICAL FIRST, WHATEVER ORDER THE ROUTE ASKED FOR.
         #
         # The semantic decision below depends on HOW MANY LEXICAL HITS THERE ARE — and the
