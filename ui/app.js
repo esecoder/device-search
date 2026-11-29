@@ -164,16 +164,26 @@ async function boot() {
       // app said "I could not find that in your files". A user cannot know that the
       // index is the problem unless the index is visible, and the footer is where the
       // user already looks to see how much is searchable.
+      // THE AGE IS SAID IN THE UNIT THAT MATTERS, AND "0h" IS NEVER IT.
+      //
+      // 1,496 seconds rendered as "index 0h old" - a number that is true and useless,
+      // and which reads as a rounding bug. Minutes below an hour, and "just now" only
+      // under five.
       const age = hh.index_age_seconds;
       const ageText = age == null ? ""
-        : age < 3600 ? " \u00b7 updated just now"
-        : age < 86400 ? ` \u00b7 index ${Math.round(age / 3600)}h old`
+        : age < 300 ? " \u00b7 index current"
+        : age < 3600 ? ` \u00b7 index ${Math.round(age / 60)}m old`
+        : age < 172800 ? ` \u00b7 index ${Math.round(age / 3600)}h old`
         : ` \u00b7 index ${Math.round(age / 86400)}d old`;
+
+      // WHILE IT IS BEING UPDATED, SAY SO. A refresh runs in the background, and the
+      // age alone cannot tell the user whether the app is catching up or has given up.
+      const busyText = hh.indexing ? " \u00b7 updating\u2026" : "";
 
       $("indexinfo").textContent =
         `${hh.documents.toLocaleString()} documents indexed`
         + (note === "starting" ? " \u00b7 meaning search starting\u2026" : ` \u00b7 ${note}`)
-        + ageText;
+        + busyText + ageText;
       return note !== "starting";
     };
     if (!paintInfo(h)) {
@@ -450,7 +460,12 @@ function applyIndexState(h) {
                           + " white-space:nowrap;";
         fix.onclick = (ev) => {
           ev.stopPropagation();          // the banner itself dismisses on click
-          Setup.open("ai");
+          // THE PANEL THAT FIXES IT, NOT THE ONE CALLED "AI".
+          //
+          // This opened the model settings, so a message about the meaning index
+          // led somewhere unrelated. The storage panel explains indexing and starts
+          // it, and is where someone looking for "index" would go.
+          Setup.open("storage");
         };
         txt.appendChild(fix);
 
@@ -879,6 +894,23 @@ function renderInner() {
       || `No file matches ${metaInfo.explain || "that filter"} in the folders being searched. `
          + `Widen the search area in Settings if you expected one.`;
     d.appendChild(t);
+    // A MESSAGE THAT NAMES A FIX MUST CARRY IT.
+    //
+    // The stale-index reason ended with "Re-index to answer this" and offered no
+    // way to do it - an instruction the user has to translate into a terminal
+    // command, which a shipped app must never ask for.
+    if (/index was last updated|Re-index/i.test(t.textContent)) {
+      const b = document.createElement("button");
+      b.className = "answer-cta";
+      b.textContent = "Update the index now";
+      b.onclick = async () => {
+        b.disabled = true;
+        b.textContent = "Updating\u2026";
+        try { await api("/api/index", { method: "POST", body: {} }); }
+        catch (_) { b.textContent = "Update the index now"; b.disabled = false; }
+      };
+      d.appendChild(b);
+    }
     box.appendChild(d);
   }
   if (isQuestion && !(answer && answer.text)) {

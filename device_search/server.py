@@ -1343,6 +1343,25 @@ class Engine:
             stale = {"stale": True, "severity": "unknown",
                      "reason": f"could not verify the vectors ({type(e).__name__}: {e}) — "
                                f"treating them as unverified until the check succeeds"}
+        # AN INDEX THAT IS DAYS OLD IS STALE IN THE WAY THAT MATTERS MOST.
+        #
+        # The stale report spoke only about meaning-search coverage. A corpus whose
+        # newest document is three days old is not "some results may be out of date" -
+        # it is blind to anything recent, which is what people search for. This adds it
+        # to the same report so the existing banner carries it, rather than inventing a
+        # second warning channel that could disagree with the first.
+        try:
+            _age = self.index_age()
+            if _age != float("inf") and _age > 86400:
+                _days = int(_age // 86400)
+                _age_reason = (f"The index is {_days} day{'s' if _days != 1 else ''} old, "
+                               f"so files changed since then are not searchable yet.")
+                if not stale.get("stale"):
+                    stale = {"stale": True, "severity": "outdated",
+                             "reason": _age_reason, "age_seconds": int(_age)}
+        except Exception:
+            pass
+
         run = dict(self.last_index or {})
         emb = {"documents_embedded": len(vs.man.done_doc_ids),
                "documents_total": doc_count,
