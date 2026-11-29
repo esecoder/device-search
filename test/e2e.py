@@ -221,6 +221,55 @@ def check_queries(token: str) -> None:
         record(PASS, name, f"{len(paths)} results, {seconds:.2f}s")
 
 
+def check_answers(token: str) -> None:
+    """A question must produce an answer, and an unanswerable one must refuse.
+
+    THIS WAS THE GAP THAT MATTERED. Every unit test passed while a question took the
+    daemon down: the first search after startup constructed the SigLIP models, which
+    DOWNLOAD, and the download ran inside the request - 80 seconds, then
+    "daemon unreachable". Nothing here ran a question end to end, so nothing noticed.
+
+    The refusal case is the important one. A system that answers a question its
+    sources cannot support is not grounded, and every citation it produces becomes
+    worthless.
+    """
+    cases = [
+        ("what does the retry policy say", "answer expected"),
+        ("what is the default batch size", "answer expected"),
+    ]
+    for query, label in cases:
+        status, body, seconds = http(
+            "/api/search?q=" + urllib.parse.quote(query) + "&k=10&ask=1", token=token,
+            timeout=90)
+        name = f"{query!r} ({label})"
+        if status != 200:
+            record(FAIL, name, f"HTTP {status} after {seconds:.1f}s")
+            continue
+        answer = body.get("answer") or {}
+        if not answer.get("text"):
+            record(FAIL, name, f"no answer (error: {body.get('answer_error') or 'none'})")
+        elif not answer.get("citations"):
+            record(FAIL, name, "an answer with no citation is an assertion")
+        elif seconds > 30:
+            record(FAIL, name, f"{seconds:.1f}s, over the 30s answer budget")
+        else:
+            record(PASS, name, f"{seconds:.1f}s, {len(answer['citations'])} citation(s)")
+
+    # THE MODEL MUST NOT INVENT. An answer it cannot ground is refused.
+    status, body, seconds = http(
+        "/api/search?q=" + urllib.parse.quote("what is the airspeed of an unladen swallow")
+        + "&k=5&ask=1", token=token, timeout=90)
+    answer = body.get("answer") or {}
+    if status != 200:
+        record(FAIL, "an unanswerable question is refused", f"HTTP {status}")
+    elif not answer.get("refused"):
+        record(FAIL, "an unanswerable question is refused",
+               f"answered instead: {(answer.get('text') or '')[:60]}")
+    else:
+        record(PASS, "an unanswerable question is refused",
+               (answer.get("text") or "")[:48])
+
+
 def check_failure_modes(token: str) -> None:
     """Queries that must return nothing, and must say why."""
     cases = [
@@ -266,6 +315,7 @@ def main() -> int:
 
         check_queries(token)
         check_failure_modes(token)
+        check_answers(token)
         if not quick:
             check_index_integrity(token)
 

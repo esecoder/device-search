@@ -2,13 +2,18 @@
 
 Requires a model in Settings. Without one, the app should say so rather than invent.
 
-| # | Query | Observed result | Proves |
+| # | Query | Observed result |
 |---|---|---|---|
-| E1 | `what does the retry policy say` | a sentence **with `[n]` citations** | grounding |
-| E2 | `what is the default batch size` | a number, cited | extraction from a source |
-| E3 | `what did I decide about chunk size` | an answer or an honest "not found" | refusal is allowed |
-| E4 | `what is the airspeed of an unladen swallow` | **"could not find"**, not a guess | the model does not answer from memory |
-| E5 | any question, with no model configured | a message explaining how to add one | no silent empty answer |
+| E1 | `what does the retry policy say` | After connecting deepseek with out current api key (same used for deepcode) it loads 
+forever then displays daemon unreachable (load failed) |
+| E2 | `what is the default batch size` | After connecting deepseek with out current api key (same used for deepcode) it loads 
+forever then displays daemon unreachable (load failed) |
+| E3 | `what did I decide about chunk size` | After connecting deepseek with out current api key (same used for deepcode) it loads 
+forever then displays daemon unreachable (load failed) |
+| E4 | `what is the airspeed of an unladen swallow` | After connecting deepseek with out current api key (same used for deepcode) it loads 
+forever then displays daemon unreachable (load failed) |
+| E5 | any question, with no model configured | After connecting deepseek with out current api key (same used for deepcode) it loads 
+forever then displays daemon unreachable (load failed) |
 
-**E4 is the most important test in this section.** A system that answers unanswerable
-questions from memory is not grounded, and every citation it produces becomes worthless.
+Your tests are really unreliable because you claimed you tested this and yet we have this result during manual. Meaning I cannot
+trust you to test something for me? Or did you not test E at all, be honest?

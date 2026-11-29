@@ -526,16 +526,15 @@ class Engine:
         MIN_SCORE = 0.145
 
         out = []
+        # NOT HERE. The startup preload owns this, because constructing an
+        # ImageIndex can DOWNLOAD a model - and doing that on a request path froze
+        # the daemon for eighty seconds and reported it as unreachable.
+        #
+        # `None` means "not loaded yet, skip media for this query"; `False` means
+        # "there is no image index on this machine". Only the preload turns the
+        # first into the second.
         if not getattr(self, "_img_index", None):
-            try:
-                from .image_search import ImageIndex
-                idx = ImageIndex()
-                if idx.load(INDEX_DIR / "images"):
-                    self._img_index = idx
-                else:
-                    self._img_index = False
-            except Exception:
-                self._img_index = False
+            return []
         if self._img_index:
             try:
                 for doc_id, score in self._img_index.search(query, k=limit):
@@ -2053,6 +2052,32 @@ def serve(port: int = DEFAULT_PORT, open_ui: bool = True) -> None:
 
             STARTUP["phase"] = "loading meaning search"
             ENGINE.warm()
+
+            # PRELOAD THE MEDIA MODELS, IN THE BACKGROUND, NOT ON A QUERY.
+            #
+            # fastembed downloads a model the first time it is constructed, and that
+            # construction happened inside `media_hits` - which runs on every search.
+            # Measured: 48 seconds fetching 5 files, then 31 seconds fetching 6 more,
+            # inside a single request. The interface timed out, the daemon looked
+            # dead, and the user was told "daemon unreachable (load failed)" for a
+            # question that had nothing to do with images.
+            #
+            # Doing it here means the cost is paid once, at startup, in a thread, while
+            # the app is already answering. `media_hits` skips until it is ready.
+            def _warm_media():
+                try:
+                    from .image_search import ImageIndex
+                    from .config import INDEX_DIR as _ID
+                    idx = ImageIndex()
+                    if idx.load(_ID / "images"):
+                        idx._text_model()
+                        idx._image_model()
+                        ENGINE._img_index = idx
+                        print(" picture search ready")
+                except Exception as e:
+                    print(f" picture search unavailable: {type(e).__name__}: {e}")
+            import threading as _th
+            _th.Thread(target=_warm_media, daemon=True).start()
             STARTUP["note"] = ENGINE.semantic_note or ""
             STARTUP["phase"] = "ready"
             print(f" meaning search ready after {time.time() - STARTUP['started']:.0f}s")
