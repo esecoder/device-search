@@ -1211,3 +1211,11 @@ kbd {
     max-height: 34vh;
     overflow-y: auto;
 }
+
+/* A COUNT IS EVIDENCE, NOT A CAVEAT. It is drawn in the same place as the warning
+   and in a colour that reads as confirmation rather than doubt. */
+.answer-flag.exact {
+  color: var(--good, #4ade80);
+  border-left: 2px solid var(--good, #4ade80);
+  padding-left: 8px;
+}

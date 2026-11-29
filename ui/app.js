@@ -920,12 +920,20 @@ function renderInner() {
       w.className = "answer-flag";
       w.textContent = "this answer cites sources that were never sent — treat it as unverified";
       d.appendChild(w);
-    } else if (answer.uncited) {
-      const w = document.createElement("div");
-      w.className = "answer-flag";
-      w.textContent = "no citations — this is the model's wording, not evidence";
-      d.appendChild(w);
-    }
+      } else if (answer.source === "count") {
+        // THE OPPOSITE OF A WARNING. This sentence was not written by a model - it
+        // is the number of rows the filter returned, and the user can check it by
+        // counting the list underneath.
+        const w = document.createElement("div");
+        w.className = "answer-flag exact";
+        w.textContent = "counted from the index \u2014 not generated";
+        d.appendChild(w);
+      } else if (answer.uncited) {
+        const w = document.createElement("div");
+        w.className = "answer-flag";
+        w.textContent = "no citations \u2014 this is the model's wording, not evidence";
+        d.appendChild(w);
+      }
     // What the answer had to work with, shown only when it is tight.
     if (answer.context && answer.context.budget) {
       const cx = answer.context;

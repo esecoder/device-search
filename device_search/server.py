@@ -707,12 +707,24 @@ class Engine:
             _hits = (trace.get("meta") or {}).get("hits") or 0
             _what = (trace.get("meta") or {}).get("explain") or "matching that filter"
             if _hits:
+                # A COUNT IS NOT A CLAIM. It must not be dressed as model wording.
+                #
+                # `uncited` means "the model wrote this from nothing you can check", and
+                # the interface draws such an answer with a warning and a shaky border.
+                # Marking a FILTER count that way inverted the truth: the one answer in
+                # the app derived entirely from the index was presented as the one with
+                # no evidence behind it.
+                #
+                # `source` says where the sentence came from, so the interface can be
+                # accurate about each kind instead of assuming every answer is generated.
                 answer = {
                     "text": (f"{_hits} file{'s' if _hits != 1 else ''} {_what}."),
                     "citations": [],
                     "refused": False,
                     "invented": [],
-                    "uncited": True,
+                    "uncited": False,
+                    "source": "count",
+                    "count": _hits,
                     "context": {},
                 }
             else:
