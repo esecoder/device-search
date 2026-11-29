@@ -260,6 +260,30 @@ def explain_empty(store, f: dict, hits: int) -> str:
     if hits:
         return ""
     from .config import MAX_FILE_BYTES
+
+    # AN INDEX OLDER THAN THE WINDOW CANNOT ANSWER A QUESTION ABOUT THE WINDOW.
+    #
+    # Measured: "what did I change today" returned nothing and the app answered "I
+    # could not find that in your files". That is a claim about the disk made from an
+    # index whose newest document was THREE DAYS OLD - the user had been editing all
+    # day and none of it was in the index. The filter worked perfectly; the corpus it
+    # ran against could not contain the answer.
+    #
+    # "I found nothing" and "I did not look" are different answers, and this is the
+    # clearest case of the second one.
+    since = f.get("since")
+    if since:
+        try:
+            newest = store.conn.execute(
+                "SELECT MAX(mtime) FROM documents WHERE is_dir=0").fetchone()[0]
+        except Exception:
+            newest = None
+        if newest and newest < since:
+            import datetime as _dt
+            when = _dt.datetime.fromtimestamp(newest).strftime("%d %b %Y at %H:%M")
+            return (f"Nothing in the index changed in that period \u2014 but the index "
+                    f"was last updated {when}, so it cannot see anything after that. "
+                    f"Re-index to answer this.")
     # ONLY WHEN THE FILTER REACHES ABOVE THE LIMIT. A search for 1 MB files is fully answered
     # by the index, and warning about the limit there would be noise on a correct result.
     floor = f.get("min_bytes")

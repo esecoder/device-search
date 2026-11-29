@@ -613,6 +613,20 @@ class Engine:
         # own evidence. A wrong answer is checkable in one glance.
         kind_now = trace.get("plan", {}).get("kind")
         wants_answer = ask and (kind_now == "question" or ask == "force")
+        # A FILTER THAT FOUND NOTHING OWNS THE ANSWER.
+        #
+        # "what did I change today" parses to a date filter, the filter found nothing
+        # because the index was three days old, and the model was still asked - so it
+        # replied "I could not find that in your files", which is a claim about the
+        # disk. The filter already knew the real reason and had already said it.
+        #
+        # When the filter has an explanation, that IS the answer. Asking a model to
+        # restate it can only make it less accurate.
+        _filter_reason = (trace.get("meta") or {}).get("empty_reason") or ""
+        if wants_answer and _filter_reason:
+            trace["answer_error"] = _filter_reason
+            wants_answer = False
+
         if wants_answer and cands:
             try:
                 from .answer import ask as ask_model, build_context
