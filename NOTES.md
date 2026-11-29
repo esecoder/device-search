@@ -122,6 +122,35 @@ Measured on 866,000 documents. If a change makes any of these worse, it is wrong
 
 ## Retrieval
 
+### LATER: `mtime` is not arrival time
+
+The time filters read the FILE's modification time. A file copied from a backup, restored
+from an archive, or checked out by git keeps the timestamp it had at its source - so it
+can arrive on this machine today and never appear in "files modified today".
+
+That is correct for "what did I work on" and wrong for "what arrived on my disk". They
+are different questions and the app currently treats them as one. Fixing it means
+recording a second timestamp when a path is FIRST SEEN, and letting the user say which
+one they meant.
+
+### LATER: the skipped table and the documents table disagree
+
+Measured on "files over 100 MB modified today":
+
+    answer_error : "No file size >= 100 MB, modified today."
+    rows         : 10
+
+`run()` reads big files from `skipped`; `count()` only counts `documents`. So the count is
+0 while the list is not empty, and the sentence denies the rows underneath it.
+
+Worse: `since`/`until` are NOT applied to `skipped`, because that table has no mtime
+column. The ten rows are 100 MB+ files from ANY date presented as an answer to
+"modified today". A filter that silently drops half of itself is the same fault as the
+reporting one, in the other direction.
+
+FIX: store mtime in `skipped`, and make `count()` add both tables. A filter's count and
+its rows must come from one query.
+
 ### LATER: a pure filter still runs every text backend
 
 Measured on "files from last week" and "all the .md files":
