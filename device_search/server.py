@@ -445,6 +445,13 @@ class Engine:
         # 3. only when something is actually stale
         # 4. and it can be switched off entirely
         self.auto_repair = os.environ.get("DEVICE_SEARCH_AUTO_REPAIR", "1") != "0"
+        # AUTO-REFRESH: re-crawl when the index is older than this.
+        #
+        # A full incremental pass measured at 16 seconds for 597,000 files, because
+        # unchanged files are skipped by mtime and size. The index being days old is
+        # therefore not a cost the user chose - it was a button nobody pressed.
+        self.auto_refresh = os.environ.get("DEVICE_SEARCH_AUTO_REFRESH", "1") != "0"
+        self.refresh_after = float(os.environ.get("DEVICE_SEARCH_REFRESH_AFTER", "900"))
         self._last_repair = 0.0
         self._repair_note = "not needed yet"
         # THE CHILD IS HELD SO ITS DEATH CAN BE SEEN. A repair that starts and dies silently
@@ -497,6 +504,68 @@ class Engine:
             for k in keys:
                 os.environ.pop(k, None)
         return cfg
+
+    def index_age(self) -> float:
+        """Seconds since the index last saw a change, or infinity if unknown."""
+        import time as _t
+        try:
+            row = self.store.conn.execute(
+                "SELECT MAX(mtime) FROM documents WHERE is_dir=0").fetchone()
+            newest = row[0] if row else None
+            newest_file = self.store.get_meta("indexed_at") or 0
+        except Exception:
+            return float("inf")
+        # The newest document's mtime is the corpus, not the run. `indexed_at` is when
+        # the last crawl FINISHED, which is what "how old is the index" means.
+        if newest_file:
+            return max(0.0, _t.time() - float(newest_file))
+        # AN INDEX THAT PREDATES THIS FIELD IS OLD, NOT AGELESS. Returning infinity
+        # would refresh it on every cycle; returning zero would never refresh it.
+        # The newest document's mtime is the best available evidence.
+        if newest:
+            return max(0.0, _t.time() - float(newest))
+        return float("inf")
+
+    def maybe_refresh(self) -> dict:
+        """Re-crawl in the background when the index has not been touched recently.
+
+        WHY THIS IS NOW AUTOMATIC WHEN IT USED TO BE A BUTTON
+
+        Measured: a full incremental pass is 16 seconds for 597,000 files, because the
+        crawler skips anything whose mtime AND size still match. The expensive part of
+        indexing is reading files that changed, and on a machine in daily use that is a
+        handful. A stale index therefore costs the user nothing to fix and everything to
+        leave - measured here, the index was THREE DAYS old and every question about
+        recent work was answered from a corpus that could not contain the answer.
+
+        It spawns the same subprocess the manual path uses, so a crawl can be watched
+        and killed the same way, and it never blocks a search: readers use WAL.
+        """
+        import time as _t
+        from .config import INDEX_DIR as _ID
+        if not self.auto_refresh:
+            return {"started": False, "reason": "auto-refresh is off"}
+        live = __import__("device_search.vectors", fromlist=["read_status"]).read_status(_ID)
+        if live.get("running"):
+            return {"started": False, "reason": "a run is already in progress"}
+        if self._repair_proc is not None and self._repair_proc.poll() is None:
+            return {"started": False, "reason": "indexing already running"}
+        age = self.index_age()
+        if age < self.refresh_after:
+            return {"started": False, "reason": f"index is {age/60:.0f} min old"}
+        cmd = index_command()
+        log_path = DB_PATH.parent / "daemon.log"
+        try:
+            out = open(log_path, "a")
+        except OSError:
+            out = subprocess.DEVNULL
+        try:
+            self._repair_proc = subprocess.Popen(cmd, stdout=out, stderr=out,
+                                                 cwd=str(Path(__file__).resolve().parent.parent))
+        except Exception as e:
+            return {"started": False, "reason": f"could not start: {e}"}
+        print(f" index is {age/3600:.1f}h old; refreshing in the background")
+        return {"started": True, "age_seconds": age}
 
     def media_hits(self, query: str, limit: int = 8):
         """Images and video frames matching a DESCRIPTION of what they show.
@@ -623,6 +692,33 @@ class Engine:
         # When the filter has an explanation, that IS the answer. Asking a model to
         # restate it can only make it less accurate.
         _filter_reason = (trace.get("meta") or {}).get("empty_reason") or ""
+        # A PURE FILTER ANSWERS ITSELF, AND THE MODEL MUST NOT BE ASKED.
+        #
+        # "what did I change today" has no content words: the whole query is the filter.
+        # There are no snippets to send, so the model received nothing and replied
+        # "I could not find that in your files" - while the filter had just found 24
+        # of them. The results list showed 25 rows and the answer above it denied they
+        # existed.
+        #
+        # The count is the answer. It is exact, it is already computed, and no language
+        # model can state it more accurately than the query that produced it.
+        if (wants_answer and not _filter_reason
+                and (trace.get("meta") or {}).get("pure_filter")):
+            _hits = (trace.get("meta") or {}).get("hits") or 0
+            _what = (trace.get("meta") or {}).get("explain") or "matching that filter"
+            if _hits:
+                answer = {
+                    "text": (f"{_hits} file{'s' if _hits != 1 else ''} {_what}."),
+                    "citations": [],
+                    "refused": False,
+                    "invented": [],
+                    "uncited": True,
+                    "context": {},
+                }
+            else:
+                trace["answer_error"] = f"No file {_what}."
+            wants_answer = False
+
         if wants_answer and _filter_reason:
             trace["answer_error"] = _filter_reason
             wants_answer = False
@@ -1527,6 +1623,11 @@ class Handler(BaseHTTPRequestHandler):
                 "outdated_reason": ENGINE.outdated_reason(),
                              "embedding_percent": st["embedding"]["percent"],
                              "indexing": st["indexing"],
+                             # HOW OLD THE INDEX IS, so the interface can say it when
+                             # a time-based question cannot be answered honestly.
+                             "index_age_seconds": (
+                                 int(ENGINE.index_age())
+                                 if ENGINE.index_age() != float("inf") else None),
                              # The ETA and rate come from the process DOING the work. The
                              # daemon cannot derive them, so it must not invent them.
                              "live": {k: st["live"].get(k) for k in
@@ -2096,6 +2197,17 @@ def serve(port: int = DEFAULT_PORT, open_ui: bool = True) -> None:
             STARTUP["phase"] = "ready"
             print(f" ready after {time.time() - STARTUP['started']:.0f}s ({count:,} documents)")
 
+            # ONE REFRESH CHECK AT STARTUP, BEFORE ANY QUESTION IS ASKED.
+            #
+            # The periodic loop sleeps five minutes before its first look, so an index
+            # that was days old stayed days old for the whole of the first session.
+            # This runs immediately and costs a stat per file - 16 seconds measured,
+            # on a background thread, while searches are already being served.
+            try:
+                ENGINE.maybe_refresh()
+            except Exception as e:
+                print(f" startup refresh check failed: {type(e).__name__}: {e}")
+
             STARTUP["phase"] = "loading meaning search"
             ENGINE.warm()
 
@@ -2190,6 +2302,13 @@ def serve(port: int = DEFAULT_PORT, open_ui: bool = True) -> None:
             break
         while True:
             time.sleep(REPAIR_CHECK_EVERY)
+            # THE CHEAP, FREQUENT CHECK FIRST. A re-crawl is 16 seconds and makes every
+            # answer better; a vector repair is hours. Doing the cheap one on every
+            # cycle is what keeps "what did I change today" honest.
+            try:
+                ENGINE.maybe_refresh()
+            except Exception as e:
+                print(f" refresh check failed: {type(e).__name__}: {e}")
             try:
                 r = ENGINE.maybe_repair()
                 if r.get("started"):

@@ -158,9 +158,22 @@ async function boot() {
     // daemon never made, about a feature that was loading normally.
     const paintInfo = (hh) => {
       const note = hh.semantic || "starting";
+      // AN INDEX THAT IS DAYS OLD IS SAID OUT LOUD, IN THE FOOTER, ALWAYS.
+      //
+      // "what did I change today" was answered from a corpus three days stale and the
+      // app said "I could not find that in your files". A user cannot know that the
+      // index is the problem unless the index is visible, and the footer is where the
+      // user already looks to see how much is searchable.
+      const age = hh.index_age_seconds;
+      const ageText = age == null ? ""
+        : age < 3600 ? " \u00b7 updated just now"
+        : age < 86400 ? ` \u00b7 index ${Math.round(age / 3600)}h old`
+        : ` \u00b7 index ${Math.round(age / 86400)}d old`;
+
       $("indexinfo").textContent =
         `${hh.documents.toLocaleString()} documents indexed`
-        + (note === "starting" ? " \u00b7 meaning search starting\u2026" : ` \u00b7 ${note}`);
+        + (note === "starting" ? " \u00b7 meaning search starting\u2026" : ` \u00b7 ${note}`)
+        + ageText;
       return note !== "starting";
     };
     if (!paintInfo(h)) {
