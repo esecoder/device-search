@@ -1127,7 +1127,7 @@ async function openPath(path, reveal = false) {
     setStatus("err", `cannot open: ${e}`);
     return;
   }
-  hideWindow();
+  hideAfterAction();
 }
 
 async function open(reveal) {
@@ -1140,6 +1140,21 @@ async function open(reveal) {
     try { await invoke("open_path", { path: r.full_path, reveal }); }
     catch (e) { setStatus("err", `cannot open: ${e}`); }
   }
+    hideAfterAction();
+}
+
+// HIDING IS ONE DECISION, NOT THREE.
+//
+// Opening a result called `hideWindow()` unconditionally, so clicking anything made
+// the window vanish even with "hide when I click elsewhere" turned off - the setting
+// governed focus loss and this governed clicks, and they disagreed.
+//
+// The preference is the preference: if the user wants a normal window, opening a file
+// leaves the window where it is. If they want the Spotlight mannerism, it dismisses
+// itself after doing what it was asked. `hideAfterAction` reads the same key the
+// setting writes.
+function hideAfterAction() {
+  if (localStorage.getItem("hideOnBlur") !== "1") return;
   hideWindow();
 }
 
