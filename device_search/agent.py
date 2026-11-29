@@ -492,8 +492,13 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
         _mf = _mparse(query)
         if _mf:
             results["meta"] = _mrun(store, _mf, limit=PER_BACKEND)
+            # THE LIMIT IS NOT THE COUNT. `_mrun` stops at PER_BACKEND because the
+            # interface draws a page, not everything; the answer line then reported
+            # that cap as the total - "400 files" for an index holding 14,203.
+            from .metadata import count as _mcount
             trace["meta"] = {"filters": _mf, "explain": _mdesc(_mf),
-                             "hits": len(results["meta"])}
+                             "hits": len(results["meta"]),
+                             "total": _mcount(store, _mf)}
             # AND THE REASON WHEN IT FOUND NOTHING, computed HERE because only the backend can
             # tell “no match” from “never examined”. The interface used to print “no file
             # matches size 10 GB to 11 GB” for a corpus that holds nothing above 2 MB — a claim

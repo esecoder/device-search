@@ -711,7 +711,7 @@ class Engine:
         # model can state it more accurately than the query that produced it.
         if (wants_answer and not _filter_reason
                 and (trace.get("meta") or {}).get("pure_filter")):
-            _hits = (trace.get("meta") or {}).get("hits") or 0
+            _hits = (trace.get("meta") or {}).get("total") or 0
             _what = (trace.get("meta") or {}).get("explain") or "matching that filter"
             if _hits:
                 # A COUNT IS NOT A CLAIM. It must not be dressed as model wording.
@@ -724,8 +724,10 @@ class Engine:
                 #
                 # `source` says where the sentence came from, so the interface can be
                 # accurate about each kind instead of assuming every answer is generated.
+                from .metadata import phrase as _mphrase
+                _set = _mphrase((trace.get("meta") or {}).get("filters") or {})
                 answer = {
-                    "text": (f"{_hits} file{'s' if _hits != 1 else ''} {_what}."),
+                    "text": f"{_hits:,} {_set}.",
                     "citations": [],
                     "refused": False,
                     "invented": [],

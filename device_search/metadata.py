@@ -338,9 +338,39 @@ def explain_empty(store, f: dict, hits: int) -> str:
     return " ".join(parts)
 
 
-def run(store, f: dict, limit: int = 40) -> list[tuple]:
-    """Execute the filters. Straight SQL — no ranking, because there is nothing to rank:
-    every row either satisfies the filter or does not."""
+def phrase(f: dict) -> str:
+    """How to name the set in a sentence: "14,203 .md files", not "files extension .md"."""
+    f = f or {}
+    if "ext" in f:
+        return f"{f['ext']} files"
+    when = describe(f)
+    return "files" + (f" {when}" if when else "")
+
+
+def count(store, f: dict) -> int:
+    """How many rows the filter actually matches, not how many were fetched.
+
+    THE LIMIT IS NOT THE ANSWER, AND REPORTING IT AS ONE IS A LIE.
+
+    `run()` stops at `limit` because the interface draws a page, not everything. The
+    answer line then said "400 files extension .md" - the limit - while the index held
+    14,203. A user reading that concludes they have four hundred markdown files.
+
+    Counting is cheap here: every filter column is indexed, and the extension column has
+    a covering index, so this is one scan of an integer column.
+    """
+    where, args = _where(f)
+    if not where:
+        return 0
+    try:
+        return store.conn.execute(
+            "SELECT COUNT(*) FROM documents WHERE " + " AND ".join(where), args).fetchone()[0]
+    except Exception:
+        return 0
+
+
+def _where(f: dict) -> tuple[list, list]:
+    """The SQL predicate shared by `run` and `count`, so they cannot disagree."""
     where, args = [], []
     if "min_bytes" in f:
         where.append("size >= ?"); args.append(f["min_bytes"])
@@ -351,7 +381,17 @@ def run(store, f: dict, limit: int = 40) -> list[tuple]:
     if "until" in f:
         where.append("mtime < ?"); args.append(f["until"])
     if "ext" in f:
-        where.append("LOWER(path) LIKE ?"); args.append(f"%{f['ext']}")
+        where.append("ext = ?"); args.append(f["ext"])
+    where.append("is_dir = 0")
+    return where, args
+
+
+def run(store, f: dict, limit: int = 40) -> list[tuple]:
+    """Execute the filters. Straight SQL — no ranking, because there is nothing to rank:
+    every row either satisfies the filter or does not."""
+    where, args = _where(f)
+    if not where:
+        return []
     if not where:
         return []
     # ORDER BY THE PROPERTY THE QUERY ASKED ABOUT. "files over 100 MB" wants the biggest
