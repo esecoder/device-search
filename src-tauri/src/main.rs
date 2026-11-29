@@ -80,6 +80,37 @@ static BUSY: std::sync::atomic::AtomicBool =
 static HIDE_ON_BLUR: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// TRUE WHILE THE SYSTEM IS ASKING THE USER FOR SOMETHING.
+///
+/// macOS raises its permission prompts for Documents, Desktop and Downloads the first
+/// time a walk touches them, and those prompts go to whichever window is in front. If
+/// the panel hides on blur while one is up, the prompt outlives the app that asked -
+/// and the user sees a system dialog with no window behind it and no way to tell which
+/// program wants access.
+///
+/// While this is set the window stays put regardless of the user's preference, so the
+/// request has a visible owner. It clears when the prompts are answered, and only then
+/// does Spotlight behaviour resume.
+static PERMISSIONS_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn set_permissions_pending(pending: bool) {
+    PERMISSIONS_PENDING.store(pending, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// THE ONE PLACE THAT DECIDES WHETHER THE WINDOW MAY DISAPPEAR.
+///
+/// Every hide path asks this. The behaviour had been stored in three places - a
+/// preference for blur, an unconditional call on open, and the toggle - and they
+/// disagreed, which is how clicking a result made the window vanish with the setting
+/// turned off. Adding a fourth condition to three separate sites would reproduce the
+/// same bug, so there is one function and the sites call it.
+fn may_hide() -> bool {
+    !BUSY.load(std::sync::atomic::Ordering::SeqCst)
+        && !PERMISSIONS_PENDING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 #[tauri::command]
 fn set_hide_on_blur(hide: bool) {
     HIDE_ON_BLUR.store(hide, std::sync::atomic::Ordering::SeqCst);
@@ -435,12 +466,13 @@ pub fn run() {
                         // behind it makes the app look like it crashed at the moment the user is
                         // being asked to grant it access.
                         let dlg = DIALOG_OPEN.load(std::sync::atomic::Ordering::SeqCst);
-                        let busy = BUSY.load(std::sync::atomic::Ordering::SeqCst);
+                        // `BUSY` is inside `may_hide()` now; reading it here as well was
+                        // a second copy of the same condition.
                         let blur = HIDE_ON_BLUR.load(std::sync::atomic::Ordering::SeqCst);
                         // OFF BY DEFAULT. Only a user who asked for the Spotlight
                         // mannerism gets it, and never while a dialog is up or while
                         // something they started is still running.
-                        if blur && !dlg && !busy {
+                        if blur && !dlg && may_hide() {
                             let _ = w2.hide();
                         }
                     }
@@ -448,7 +480,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![read_token, daemon_port, open_path, set_busy, set_hide_on_blur,
+        .invoke_handler(tauri::generate_handler![read_token, daemon_port, open_path, set_busy, set_hide_on_blur, set_permissions_pending,
                                                hide_window, pick_folder])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -590,6 +622,9 @@ fn open_path(path: String, reveal: bool) -> Result<(), String> {
 /// leaving the tray icon pointing at nothing on others.
 #[tauri::command]
 fn hide_window(app: tauri::AppHandle) {
+    if !may_hide() {
+        return;
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }

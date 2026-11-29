@@ -178,6 +178,21 @@ async function boot() {
     // documents are embedded and whether the vectors still describe them. A frontend computing
     // this itself would draw a confident progress bar attached to nothing.
     applyIndexState(h);
+    // HOLD THE WINDOW OPEN UNTIL SETUP IS DONE.
+    //
+    // macOS raises its permission prompts for Documents, Desktop and Downloads the
+    // first time they are walked, and those prompts belong to whichever window is in
+    // front. A panel that hides on blur while one is up leaves a system dialog with
+    // no visible owner - the user cannot tell which program is asking.
+    //
+    // The window is pinned while the index is empty, which is exactly the period in
+    // which the prompts appear. Once files are indexed the flags are already granted
+    // and the user's window preference takes over.
+    try {
+      window.__TAURI__.core.invoke("set_permissions_pending",
+                                   { pending: !h.documents });
+    } catch (_) {}
+
     // THE FIRST-RUN DECISION. An empty index with no message is what made the app look
     // broken: it launched, showed a search box that returned nothing, and gave no hint that a
     // terminal command was expected. If there is nothing to search, say so and offer the fix.
