@@ -122,6 +122,23 @@ Measured on 866,000 documents. If a change makes any of these worse, it is wrong
 
 ## Retrieval
 
+**A MATCH BY NAME IS NOT A MATCH BY CONTENT.** `lexical` includes `path`, so a file
+whose NAME contains the words was drawn under "your words are in these files" - and
+`Retry.php` contained the phrase zero times. Rows now carry a narrower `content` flag
+(exact, keyword, meta) and the header only claims content when it is true.
+
+**CITATIONS NAME THE PARENT DIRECTORY.** `[1] Retry.php` reads as the user's own file.
+`[1] src/Retry.php` and `[1] Aws/RetryMiddleware.php` make it obvious that two
+different libraries answered, which is the correct answer to a device-wide question.
+
+**THE CONTEXT BUDGET IS SHARED, NOT SPENT IN ORDER.** `min(remaining, per_source)`
+let the first sources take 1,200 each until nothing was left, so five of six arrived
+truncated and one arrived empty. It is now `remaining / slots_left`, reserving room for
+the sources not yet read.
+
+**DIRECTORIES AND EMPTY FILES ARE NEVER SOURCES.** A folder named `retry` is a strong
+path match and has no text. The answer path filters to documents with content.
+
 **A LITERAL FRAGMENT MUST LEAD WITH `exact`.** Two bugs made `InputLayer(shape=(784,))`
 return files named `shape`:
 

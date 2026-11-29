@@ -192,9 +192,19 @@ def build_context(cands, text_of, max_sources=MAX_SOURCES,
         if remaining <= 50:
             break
 
-        # The smaller of what is left and what one source is allowed. Without the
-        # second term the first large document takes the whole budget.
-        allowance = min(remaining, MAX_TOKENS_PER_SOURCE)
+        # AN EVEN SHARE OF WHAT IS LEFT, NOT "AS MUCH AS I CAN TAKE".
+        #
+        # The allowance was `min(remaining, MAX_TOKENS_PER_SOURCE)`, so the first
+        # sources took 1,200 each until the budget ran dry: measured on a question
+        # answer, 6 sources used 6,000/6,000 tokens and FIVE OF THEM WERE TRUNCATED,
+        # because the sixth arrived with nothing left. The answer then cited one file.
+        #
+        # Dividing by the slots remaining reserves room for the sources that have not
+        # been read yet, so every one of them arrives with content rather than a
+        # fragment. A source is still capped - a single 100 KB file must not take the
+        # whole budget - but the cap is now a fair share rather than a race.
+        slots_left = max(1, max_sources - len(sources))
+        allowance = min(MAX_TOKENS_PER_SOURCE, max(120, remaining // slots_left))
 
         # Trim before the secret scan, so the scan sees exactly what would be sent.
         max_chars = int(allowance * CHARS_PER_TOKEN)

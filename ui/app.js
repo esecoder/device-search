@@ -924,7 +924,15 @@ function renderInner() {
             ? ` p.${c.page_first}–${c.page_last}`
             : ` p.${c.page_first}`;
         }
-        a.textContent = `[${c.n}] ${c.path.split("/").pop()}${where}`;
+        // THE PARENT DIRECTORY IS PART OF THE IDENTITY.
+        //
+        // It showed `[1] Retry.php` for a question about retry policies, and that
+        // reads as the user's own project. The file was
+        // `.../google/cloud-core/src/Retry.php` - a third-party library that
+        // happened to be on disk. A basename cannot tell you that.
+        const _parts = c.path.split("/");
+        const _short = _parts.slice(-2).join("/");
+        a.textContent = `[${c.n}] ${_short}${where}`;
         a.title = c.page_first ? `${c.path} (page ${c.page_first})` : c.path;
       a.onclick = () => openPath(c.path);
       d.appendChild(a);
@@ -975,7 +983,14 @@ function renderInner() {
       lastGroup = r.group;
       const h = document.createElement("div");
       h.className = "group" + (r.group === "meaning" ? " meaning" : "");
-      h.textContent = r.group === "match" ? "Matches — your words are in these files"
+      // A ROW FOUND BY ITS NAME IS NOT A CONTENT MATCH.
+      //
+      // The header said "your words are in these files" for a row tagged
+      // `path+semantic`, in a file that contained the phrase zero times. The name had
+      // it; the contents did not. `content` is the narrower flag the server now sends.
+      h.textContent = r.group === "match" && r.content
+        ? "Matches — your words are in these files"
+        : r.group === "match" ? "Matches"
                                           : "Closest by meaning — no word match";
       if (r.group === "meaning") {
         // THE DISCLAIMER IS PART OF THE UI, NOT A COMMENT IN THE CODE. A user who does not

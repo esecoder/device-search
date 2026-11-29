@@ -763,6 +763,14 @@ class Engine:
                 # completely that no threshold separates them (a garbage query scored 0.649, a
                 # real one 0.632). The UI must not render the two lists identically.
                 "lexical": c.lexical,
+                # WHETHER THE WORDS ARE IN THE FILE, NOT MERELY IN ITS NAME.
+                #
+                # `lexical` includes `path`, so a folder or filename match was drawn
+                # under "Matches — your words are in these files". Measured: a row
+                # tagged `path+semantic` for Retry.php, which contains "retry policy"
+                # ZERO times. The header made a claim about content that the match
+                # never supported. This is the narrower, true flag.
+                "content": any(b in ("exact", "keyword", "meta") for b in (c.sources or [])),
                 "lang": c.lang,
                 "snippet": c.snippet,
                 "via": c.sources,
