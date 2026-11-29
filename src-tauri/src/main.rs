@@ -308,10 +308,33 @@ pub fn run() {
             let sup = handle.clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(5));
+
+                // NEVER SPAWN WHILE A CHILD WE STARTED IS STILL ALIVE.
+                //
+                // The port probe alone is not a liveness test: a daemon takes 20-30
+                // seconds to start, and for that whole window `daemon_is_up()` is
+                // false. Measured: the supervisor spawned a new daemon every five
+                // seconds and reached THIRTY-FOUR processes, all failing to bind
+                // because the first had already claimed the port.
+                //
+                // Checking the child is the direct question - is the process I started
+                // still running - and it cannot be fooled by a slow start.
+                {
+                    // The state handle must outlive the guard; taking it inline makes
+                    // the temporary drop at the end of the statement.
+                    let slot_handle = sup.state::<Daemon>();
+                    let mut slot = slot_handle.0.lock().unwrap();
+                    if let Some(child) = slot.as_mut() {
+                        match child.try_wait() {
+                            Ok(None) => continue,      // alive, still starting
+                            _ => { *slot = None; }     // exited, or unreadable: respawn
+                        }
+                    }
+                }
+
                 if daemon_is_up() {
                     continue;
                 }
-                // Give a dying process a moment to release the port before racing it.
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 if daemon_is_up() {
                     continue;

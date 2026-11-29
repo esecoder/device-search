@@ -209,6 +209,16 @@ async function boot() {
     try {
       const lr = await api("/api/llm");
       const on = lr.ok && lr.configured;
+      // ONE SOURCE OF TRUTH FOR "IS A MODEL CONNECTED".
+      //
+      // The pill asked the server and was right. Everything else read
+      // `AI.state().configured`, which is filled by `AI.load()` - and that only runs
+      // when the AI SETTINGS TAB IS RENDERED. At startup it is `false`, so a machine
+      // with a working model still offered "Connect AI" and asked the user to connect
+      // one they had already connected.
+      //
+      // The answer is set here, from the same response the pill uses, and nowhere else.
+      aiReady = on;
       pill.style.display = on ? "" : "none";
       pill.title = on ? `using ${lr.model || "your model"} — click to change` : "";
     } catch (e) { pill.style.display = "none"; }
@@ -549,7 +559,12 @@ async function run(q) {
   // query is a question — "how does the autoloader work" is one, "RetryMiddleware" is not, and
   // asking the user to classify their own input before typing it is the opposite of doing the
   // least work. Results come back either way, so a wrong answer is checkable in a glance.
-  aiReady = AI.state().configured;
+  // `aiReady` COMES FROM refreshAI(), NOT FROM THE SETTINGS PANEL.
+  //
+  // Reading `AI.state()` here meant this was false on every launch until the user
+  // opened Settings -> AI, because that is what fills the state object. The request
+  // still asks for an answer (`ask=1`); this flag only decides whether the app says
+  // "connect a model" when it cannot give one.
   // `wantsRerank` IS A ONE-SHOT FLAG. Clicking the button sets it, this query consumes it
   // and clears it — so the next keystroke is fast again. A sticky mode would silently add five
   // seconds to every search from then on, and the user would blame the app rather than the mode.
@@ -565,7 +580,12 @@ async function run(q) {
   // A search that takes two seconds with no feedback reads as broken, and the user presses
   // enter again — which is how a slow search becomes a busy one.
   if ($("busy-overlay")) $("busy-overlay").classList.add("on");
-  const r = await api(`/api/search?q=${encodeURIComponent(q)}&k=25${aiReady ? "&ask=1" : ""}${rr}${dd}&scope=${encodeURIComponent(scope)}`);
+  // `ask=1` ALWAYS. The SERVER decides whether the query deserves an answer and
+  // whether a model is configured; the interface asking on its own behalf was how a
+  // machine with a working model stopped requesting answers until a settings tab had
+  // been opened. `aiReady` now only decides whether to offer "Connect AI" when the
+  // server says it could not answer.
+  const r = await api(`/api/search?q=${encodeURIComponent(q)}&k=25&ask=1${rr}${dd}&scope=${encodeURIComponent(scope)}`);
   if (!r.ok) { setStatus("err", r.error); results = []; render(); return; }
   // THE ANSWER IS KEPT SEPARATE FROM THE RESULTS, because it is a different kind of thing:
   // one is a list the user opens and checks, the other is a sentence that must be trusted or

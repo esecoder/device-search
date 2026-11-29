@@ -619,7 +619,16 @@ class Engine:
                 def _text(c):
                     row = self.store.by_id(c.doc_id)
                     return (row[4] if row else "") or ""
-                srcs, rep = build_context(cands, _text)
+                # A FILE WITH NO TEXT CANNOT ANSWER A QUESTION.
+                #
+                # Measured: "what does the retry policy say" returned ten files
+                # NAMED `retry` - strong path matches - and every one had an empty
+                # text column. The context builder correctly skipped them all, so
+                # nothing was sent and the user was told "every matching snippet
+                # was withheld or empty". The secret scan was innocent: it blocked
+                # zero. Name matches belong in the result list, not in the context.
+                _with_text = [c for c in cands if _text(c).strip()]
+                srcs, rep = build_context(_with_text or cands, _text)
                 # The context budget is reported on every answer, not only when it
                 # bites: a user seeing 4 of 6,000 tokens knows there was room;
                 # one seeing 6,000 of 6,000 and 5 truncated knows there was not.
