@@ -122,6 +122,31 @@ Measured on 866,000 documents. If a change makes any of these worse, it is wrong
 
 ## Retrieval
 
+### LATER: the 2 MB cap is applied by size, not by kind
+
+`MAX_FILE_BYTES = 2 MB` is justified in config.py entirely in terms of BINARIES - disk
+images, utf-8 replacement characters, symlink loops. The check never asks what kind of
+file it is, so a large log is treated exactly like a large disk image.
+
+Measured on this machine:
+
+    too_large : 457 files, 32.2 GB
+      mostly binary (.class 512, .ttf 116, .jar 110, .zip 41)
+      but 63 are TEXT, 467 MB - 94.7 MB error.log, 69.3 MB debug.log.txt,
+      32.9 MB mongo.log, 10.6 MB raw.jsonl
+
+The limit is right for 394 of them and wrong for 63 - the logs, which are exactly what
+someone searches for. It is also why "files over 100 MB" could not be answered from the
+corpus, and why the skipped table had to exist as a workaround.
+
+FIX: decide by type. Binary extensions skipped at any size (as now). Text indexed fully
+to 2 MB, and above that index the FIRST AND LAST N MB with the truncation VISIBLE in
+results - otherwise "no match" for something in the middle of a file is the same lie as
+a stale index reporting "not found".
+
+Start by measuring what those 63 files add: 467 MB of source against the 6 GB already
+indexed suggests simply raising the cap for text, and truncating only above ~10 MB.
+
 ### LATER: `mtime` is not arrival time
 
 The time filters read the FILE's modification time. A file copied from a backup, restored

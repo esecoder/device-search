@@ -254,7 +254,12 @@ def walk(roots: list[Path], include_deps: bool = False, progress_every: int = 20
                     #
                     # A BACKGROUND JOB THAT FAILS SILENTLY IS WORSE THAN ONE THAT DOES NOT RUN,
                     # because the app believes it succeeded.
-                    stats.skip(reason, str(p), st.st_size)
+                    # EVERY SKIP CARRIES ITS TIMESTAMP. A binary file cannot be searched
+                    # for its CONTENT, but "which files over 100 MB changed today" needs
+                    # nothing but size and mtime - both already in `st`, both free. There
+                    # was no reason to leave them out, and the date half of every such
+                    # query silently did not apply.
+                    stats.skip(reason, str(p), st.st_size, float(st.st_mtime))
                     continue
                 ext = p.suffix.lower()
                 # Audio and video belong here too. is_text_file routes them as
