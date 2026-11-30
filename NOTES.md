@@ -1,5 +1,15 @@
 # Notes
 
+## THE GOAL, IN ONE SENTENCE
+
+**A very smart Spotlight.** Understand what the person is asking, return the best
+result, and when it cannot, show them exactly how to get it - the missing folder, the
+number of files it skipped, the reason a filter found nothing.
+
+Every decision is measured against that. A feature that returns rows without
+understanding the question is worse than one that says "I did not look there yet."
+
+
 The short version of how this app works and what it must never do. Read this before
 changing anything. It exists because the same mistakes kept being rediscovered.
 

@@ -286,7 +286,8 @@ _VECTOR_CHECK: dict = {"at": 0.0, "data": {}}
 
 
 def search(query: str, store, semantic=None, use_llm: bool = False,
-           top_k: int = 10, explain: bool = False) -> tuple[list[Candidate], dict]:
+           top_k: int = 10, explain: bool = False,
+           meta_offset: int = 0) -> tuple[list[Candidate], dict]:
     """Classify -> route -> run -> observe -> broaden if empty -> merge -> optionally rerank."""
     plan = classify(query)
 
@@ -511,7 +512,7 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
                                parse as _mparse, run as _mrun)
         _mf = _mparse(query)
         if _mf:
-            results["meta"] = _mrun(store, _mf, limit=PER_BACKEND)
+            results["meta"] = _mrun(store, _mf, limit=PER_BACKEND, offset=meta_offset)
             # THE LIMIT IS NOT THE COUNT. `_mrun` stops at PER_BACKEND because the
             # interface draws a page, not everything; the answer line then reported
             # that cap as the total - "400 files" for an index holding 14,203.

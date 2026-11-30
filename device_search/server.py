@@ -632,7 +632,7 @@ class Engine:
 
     def search(self, query: str, k: int = 10, use_llm: bool = False, ask: bool = False,
                rerank: bool = False, deep: bool = False,
-               scope: str = "all") -> dict:
+               scope: str = "all", meta_offset: int = 0) -> dict:
         from .agent import search as agent_search
         t0 = time.time()
         # A DEEPER SEARCH IS A DIFFERENT QUERY, NOT THE SAME ONE LOUDER.
@@ -655,7 +655,7 @@ class Engine:
                 relaxed = True
 
         cands, trace = agent_search(search_query, self.store, semantic=self.semantic,
-                                    use_llm=use_llm, top_k=k)
+                                    use_llm=use_llm, top_k=k, meta_offset=meta_offset)
         if deep:
             trace["deep"] = {"relaxed_to": search_query if relaxed else query}
 
@@ -1742,6 +1742,10 @@ class Handler(BaseHTTPRequestHandler):
                 # server that decides how many results a person may see is the tool deciding it
                 # knows better than the question.
                 k = max(1, int((q.get("k") or ["50"])[0]))
+                # THE NEXT PAGE OF A FILTER. Offsets only move the metadata results: the
+                # text backends are ranked and would return the same head every time, so
+                # the interface asks for more by offset only when the query is a filter.
+                meta_offset = max(0, int((q.get("offset") or ["0"])[0]))
                 llm = (q.get("llm") or ["0"])[0] == "1"
                 # `ask` TURNS A LIST INTO AN ANSWER. It costs an API call and uploads snippets
                 # (minus anything matching a secret pattern), so it is never the default — and it
@@ -1752,6 +1756,7 @@ class Handler(BaseHTTPRequestHandler):
                 scope = (q.get("scope") or ["all"])[0]
                 ENGINE._llm_env()
                 self._send(200, ENGINE.search(query, k=k, use_llm=llm, ask=ask,
+                                              meta_offset=meta_offset,
                                               rerank=rerank, deep=deep, scope=scope))
             elif url.path == "/api/deep-index":
                 # The interface needs the cost before it asks, for the same reason the

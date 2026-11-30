@@ -419,7 +419,7 @@ def _where(f: dict) -> tuple[list, list]:
     return where, args
 
 
-def run(store, f: dict, limit: int = 40) -> list[tuple]:
+def run(store, f: dict, limit: int = 40, offset: int = 0) -> list[tuple]:
     """Execute the filters. Straight SQL — no ranking, because there is nothing to rank:
     every row either satisfies the filter or does not."""
     where, args = _where(f)
@@ -430,10 +430,24 @@ def run(store, f: dict, limit: int = 40) -> list[tuple]:
     # ORDER BY THE PROPERTY THE QUERY ASKED ABOUT. "files over 100 MB" wants the biggest
     # first; "what did I change today" wants the newest first. Ordering by id would answer both
     # correctly and uselessly.
-    order = ("size DESC" if "min_bytes" in f else
-             "mtime DESC" if ("since" in f or "until" in f) else "path ASC")
-    sql = f"SELECT id FROM documents WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ?"
+    # A TIEBREAKER ON EVERY ORDER, BECAUSE PAGINATION DEPENDS ON IT.
+    #
+    # `size DESC` and `mtime DESC` are not total orders: hundreds of files can share a
+    # size or a timestamp, and SQLite is free to return them in any order between one
+    # query and the next. With LIMIT/OFFSET that means a row can appear on both pages or
+    # on neither - a bug that looks like a rendering glitch and is actually missing data.
+    # `id` is unique, so appending it makes every page boundary exact.
+    order = ("size DESC, id ASC" if "min_bytes" in f else
+             "mtime DESC, id ASC" if ("since" in f or "until" in f) else "path ASC, id ASC")
+    # OFFSET, SO A LIST OF 14,203 CAN BE READ IN PAGES.
+    #
+    # `limit` alone meant the answer counted 14,203 files and the list stopped at 25,
+    # with no way to see the rest - a true number followed by a false impression of the
+    # list. A filter has a stable order (`order` above), which is exactly what makes
+    # paging correct: the same query at offset 400 returns the next rows, not a reshuffle.
+    sql = f"SELECT id FROM documents WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ? OFFSET ?"
     args.append(limit)
+    args.append(max(0, int(offset)))
     rows = store.conn.execute(sql, args).fetchall()
     # A 3-TUPLE CARRYING BOTH KINDS, BECAUSE ONE LIST CANNOT HOLD ONE SHAPE.
     #
@@ -465,9 +479,35 @@ def run(store, f: dict, limit: int = 40) -> list[tuple]:
         # were offered as an answer to "modified today".
         where2, args2_extra = _where_skipped(f)
         if where2:
-            sql2 = f"SELECT path FROM skipped WHERE {' AND '.join(where2)}"
-            for (path,) in store.conn.execute(sql2, args2_extra).fetchall():
-                out.append((None, path, 1.0))
+            # PAGINATED LIKE THE DOCUMENTS, AND MERGED BY THE SAME KEY.
+            #
+            # This used to append every matching skipped row and then slice [:limit], so
+            # page 2 returned the SAME skipped files as page 1 - measured: seven
+            # duplicates across two pages of "files over 100 MB".
+            #
+            # Both sides are fetched to `offset + limit` and merged here, because the two
+            # tables sort on different columns and SQLite cannot union them without a
+            # synthetic id. That window is the smallest one that can contain the page, so
+            # the work stays proportional to the page rather than to the table.
+            _win = max(0, int(offset)) + max(0, int(limit))
+            _order2 = ("size DESC, path ASC" if "min_bytes" in f else
+                       "mtime DESC, path ASC" if ("since" in f or "until" in f) else "path ASC")
+            sql2 = (f"SELECT path, size, mtime FROM skipped WHERE {' AND '.join(where2)} "
+                    f"ORDER BY {_order2} LIMIT ?")
+            _sk = store.conn.execute(sql2, args2_extra + [_win]).fetchall()
+            _docs = store.conn.execute(
+                f"SELECT id, path, size, mtime FROM documents WHERE {' AND '.join(where)} "
+                f"ORDER BY {order} LIMIT ?", args[:-2] + [_win]).fetchall()
+            _merged = [(r[1] or "", r[2] or 0, r[3] or 0.0, r[0]) for r in _docs]
+            _merged += [(p_, s_ or 0, m_ or 0.0, p_) for (p_, s_, m_) in _sk]
+            _by_time = ("since" in f or "until" in f)
+            _by_size = "min_bytes" in f
+            _merged.sort(key=(lambda t: t[2]) if _by_time else
+                             (lambda t: t[1]) if _by_size else (lambda t: t[0]),
+                         reverse=(_by_time or _by_size))
+            _page = _merged[max(0, int(offset)):max(0, int(offset)) + max(0, int(limit))]
+            return [(None, t[3], 1.0) if isinstance(t[3], str) else (t[3], None, 1.0)
+                    for t in _page]
     except Exception:
         pass
     return out[:limit]

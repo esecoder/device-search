@@ -953,13 +953,9 @@ function renderInner() {
       w.textContent = "this answer cites sources that were never sent — treat it as unverified";
       d.appendChild(w);
       } else if (answer.source === "count") {
-        // THE OPPOSITE OF A WARNING. This sentence was not written by a model - it
-        // is the number of rows the filter returned, and the user can check it by
-        // counting the list underneath.
-        const w = document.createElement("div");
-        w.className = "answer-flag exact";
-        w.textContent = "counted from the index \u2014 not generated";
-        d.appendChild(w);
+        // NOTHING. A count is not a claim that needs a disclaimer; saying so in a
+        // coloured strip under the sentence is noise about how the app works, and the
+        // user asked what the files were, not how the number was produced.
       } else if (answer.uncited) {
         const w = document.createElement("div");
         w.className = "answer-flag";
@@ -1111,14 +1107,46 @@ function renderInner() {
   // AND THE REST ARE ONE CLICK AWAY, WITH THE NUMBER STATED. A silent stop at 40 is
   // indistinguishable from "there are only 40" — which is why this says how many are left
   // rather than just offering to load more.
-  if (results.length > shown) {
-    const more = document.createElement("div");
-    more.className = "more";
-    more.textContent = `Show ${Math.min(PAGE, results.length - shown)} more `
-                     + `(${results.length - shown} of ${results.length} not shown)`;
-    more.onclick = () => { shown += PAGE; render(); };
-    box.appendChild(more);
-  }
+    // AND THE REST ARE ONE CLICK AWAY, FETCHED FROM THE SERVER.
+    //
+    // This button used to do `shown += PAGE` and nothing else - it revealed rows that
+    // were already in memory. But the request asks for `k=25`, so there were never more
+    // than 25 in memory: the list said 14,203 .md files and offered to show another
+    // page of the same 25. A page control that cannot fetch a page is decoration.
+    //
+    // `metaInfo.total` is the exact count from the filter, and the server accepts
+    // `offset`, so the next page is a real query rather than a redraw.
+    const _total = (metaInfo && metaInfo.total) || 0;
+    const _canFetch = _total > results.length;
+    if (results.length > shown || _canFetch) {
+      const more = document.createElement("div");
+      more.className = "more";
+      const _left = _canFetch ? _total - results.length : results.length - shown;
+      more.textContent = _canFetch
+        ? `Show ${Math.min(PAGE, _left)} more (${results.length.toLocaleString()} of ${_total.toLocaleString()})`
+        : `Show ${Math.min(PAGE, _left)} more (${_left} of ${results.length} not shown)`;
+      more.onclick = async () => {
+        if (!_canFetch) { shown += PAGE; render(); return; }
+        more.textContent = "Loading\u2026";
+        more.onclick = null;
+        try {
+          // THE CURRENT QUERY, FROM THE BOX THE USER IS LOOKING AT.
+          const _q = $("q").value.trim();
+          const r2 = await api(`/api/search?q=${encodeURIComponent(_q)}`
+            + `&k=25&offset=${results.length}&ask=0`
+            + `&scope=${encodeURIComponent(scope)}`);
+          const add = (r2.results || []).map((x) => ({ ...x, group: x.lexical ? "match" : "meaning" }));
+          if (!add.length) { more.textContent = "No more results"; return; }
+          results = results.concat(add);
+          shown = results.length;
+          render();
+        } catch (e) {
+          more.textContent = "Could not load more \u2014 click to retry";
+          more.onclick = null;
+        }
+      };
+      box.appendChild(more);
+    }
   }
 
   // PICTURES AND VIDEO COME LAST, NOT FIRST.
