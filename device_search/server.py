@@ -567,7 +567,8 @@ class Engine:
         print(f" index is {age/3600:.1f}h old; refreshing in the background")
         return {"started": True, "age_seconds": age}
 
-    def media_hits(self, query: str, limit: int = 8):
+    def media_hits(self, query: str, limit: int = 8, offset: int = 0,
+                   with_total: bool = False):
         """Images and video frames matching a DESCRIPTION of what they show.
 
         Separate from the text backends because it is a different question: bge-small
@@ -606,9 +607,13 @@ class Engine:
             return []
         if self._img_index:
             try:
-                for doc_id, score in self._img_index.search(query, k=limit):
-                    if score >= MIN_SCORE:
-                        out.append((doc_id, score, "image", None))
+                _total = 0
+                # THE THRESHOLD IS APPLIED BY THE INDEX, so `total` counts pictures
+                # that actually qualify rather than everything compared.
+                _rows, _total = self._img_index.search(
+                    query, k=limit, offset=offset, min_score=MIN_SCORE, with_total=True)
+                for doc_id, score in _rows:
+                    out.append((doc_id, score, "image", None))
             except Exception:
                 pass
 
@@ -628,11 +633,12 @@ class Engine:
                     out.append((doc_id, score, "video", ts))
             except Exception:
                 pass
-        return out
+        return (out, _total) if with_total else out
 
     def search(self, query: str, k: int = 10, use_llm: bool = False, ask: bool = False,
                rerank: bool = False, deep: bool = False,
-               scope: str = "all", meta_offset: int = 0) -> dict:
+               scope: str = "all", meta_offset: int = 0,
+               media_offset: int = 0) -> dict:
         from .agent import search as agent_search
         t0 = time.time()
         # A DEEPER SEARCH IS A DIFFERENT QUERY, NOT THE SAME ONE LOUDER.
@@ -831,8 +837,17 @@ class Engine:
         # what you typed; an image hit means the picture LOOKS like what you
         # described. Saying so is more useful than a single number.
         media = []
+        media_total = 0
         try:
-            for doc_id, score, kind, ts in self.media_hits(query, limit=8):
+            # THE SECTION PAGES ON ITS OWN OFFSET, AND SAYS HOW MANY IT HAS.
+            #
+            # Eight pictures were returned from an index of 1,210 with nothing saying
+            # the rest existed - the same fault as the file list, in a second place.
+            # `media_offset` moves this section independently, so loading more pictures
+            # does not re-request the documents.
+            _mrows, media_total = self.media_hits(
+                query, limit=8, offset=media_offset, with_total=True)
+            for doc_id, score, kind, ts in _mrows:
                 # The scope NARROWS. "Documents" means the caller does not want
                 # pictures in the list, which is the only job a filter has - it
                 # never enables a backend, because every backend already ran.
@@ -859,6 +874,7 @@ class Engine:
         return {
             "rerank": rerank_report,
             "media": media,
+            "media_total": media_total,
             "answer": answer,
             # THE REASON IS RETURNED, NOT KEPT IN THE TRACE.
             #
@@ -1746,6 +1762,7 @@ class Handler(BaseHTTPRequestHandler):
                 # text backends are ranked and would return the same head every time, so
                 # the interface asks for more by offset only when the query is a filter.
                 meta_offset = max(0, int((q.get("offset") or ["0"])[0]))
+                media_offset = max(0, int((q.get("media_offset") or ["0"])[0]))
                 llm = (q.get("llm") or ["0"])[0] == "1"
                 # `ask` TURNS A LIST INTO AN ANSWER. It costs an API call and uploads snippets
                 # (minus anything matching a secret pattern), so it is never the default — and it
@@ -1757,6 +1774,7 @@ class Handler(BaseHTTPRequestHandler):
                 ENGINE._llm_env()
                 self._send(200, ENGINE.search(query, k=k, use_llm=llm, ask=ask,
                                               meta_offset=meta_offset,
+                                              media_offset=media_offset,
                                               rerank=rerank, deep=deep, scope=scope))
             elif url.path == "/api/deep-index":
                 # The interface needs the cost before it asks, for the same reason the

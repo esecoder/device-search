@@ -18,6 +18,9 @@ let TOKEN = null;
 let PORT = 8734;
 let results = [];
 let media = [];
+// HOW MANY THE MEDIA INDEX ACTUALLY HAS, so the section can say "8 of 1,210" instead
+// of implying there are eight pictures in the world.
+let mediaTotal = 0;
 let answer = null;
 // WHETHER THE ROUTER CALLED THIS A QUESTION, AND WHY THERE IS NO ANSWER IF SO. Kept as
 // state rather than decided at render time, because the server is the thing that classified it
@@ -1190,6 +1193,37 @@ function renderInner() {
       row.title = m.at ? `${m.path} (at ${m.at})` : m.path;
       row.onclick = () => openPath(m.path);
       box.appendChild(row);
+    }
+ 
+    // AND THE REST OF THE PICTURES ARE ONE CLICK AWAY, FETCHED BY THEIR OWN OFFSET.
+    //
+    // Eight rows used to be the entire media answer from an index of 1,210, with
+    // nothing saying more existed. `media_offset` moves this section on its own, so
+    // loading more pictures does not re-request the documents above them.
+    if (mediaTotal > media.length) {
+      const moreMedia = document.createElement("div");
+      moreMedia.className = "more";
+      const _left = mediaTotal - media.length;
+      moreMedia.textContent =
+        `Show ${Math.min(8, _left)} more pictures (${media.length} of ${mediaTotal.toLocaleString()})`;
+      moreMedia.onclick = async () => {
+        moreMedia.textContent = "Loading\u2026";
+        moreMedia.onclick = null;
+        try {
+          const _q = $("q").value.trim();
+          const _r = await api(`/api/search?q=${encodeURIComponent(_q)}`
+            + `&k=1&ask=0&media_offset=${media.length}`
+            + `&scope=${encodeURIComponent(scope)}`);
+          const add = _r.media || [];
+          if (!add.length) { moreMedia.textContent = "No more pictures"; return; }
+          media = media.concat(add);
+          mediaTotal = _r.media_total || mediaTotal;
+          render();
+        } catch (e) {
+          moreMedia.textContent = "Could not load more \u2014 click to retry";
+        }
+      };
+      box.appendChild(moreMedia);
     }
   }
 }

@@ -169,17 +169,30 @@ class ImageIndex:
         return len(ids), skipped
 
     # ------------------------------------------------------------------ search
-    def search(self, query: str, k: int = 20) -> list[tuple[int, float]]:
-        """Return (doc_id, similarity) for the images closest to the description."""
+    def search(self, query: str, k: int = 20, offset: int = 0,
+               min_score: float | None = None,
+               with_total: bool = False):
+        """Return (doc_id, similarity) for the images closest to the description.
+
+        OFFSET AND A TOTAL, BECAUSE A LIST OF 1,210 PICTURES WAS SHOWN EIGHT ROWS AT A
+        TIME WITH NOTHING SAYING THE REST EXISTED. The similarities are computed in
+        full anyway - the work is the matrix product, not the sort - so returning where
+        the page sits in the whole set costs one comparison per image.
+        """
         if self.vectors is None or len(self.doc_ids) == 0:
-            return []
+            return ([], 0) if with_total else []
         q = np.asarray(list(self._text_model().embed([query]))[0], dtype=np.float32)
         q = q / max(float(np.linalg.norm(q)), 1e-9)
         sims = self.vectors @ q
-        k = min(k, len(sims))
-        top = np.argpartition(-sims, k - 1)[:k]
-        top = top[np.argsort(-sims[top])]
-        return [(self.doc_ids[i], float(sims[i])) for i in top]
+        # EVERY IMAGE ABOVE THE FLOOR, IN ORDER. argpartition cannot answer "how many
+        # are above 0.145" - only a full ordering can, and the set is small enough.
+        order = np.argsort(-sims)
+        if min_score is not None:
+            order = order[sims[order] >= min_score]
+        total = int(len(order))
+        page = order[max(0, int(offset)):max(0, int(offset)) + max(1, int(k))]
+        rows = [(self.doc_ids[i], float(sims[i])) for i in page]
+        return (rows, total) if with_total else rows
 
     # ------------------------------------------------------------------ persist
     def save(self, directory: Path) -> None:
