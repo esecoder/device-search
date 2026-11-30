@@ -579,6 +579,8 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     except Exception as e:
         trace["meta"] = {"error": f"{type(e).__name__}: {e}"}
 
+
+
     # THE FILTER IS WEIGHTED, NOT PREFERRED BY DELETION. 6.0 lifts a matched filter above the
     # similarity lists while leaving every one of them in the fusion.
     # A NAME MATCH IS EVIDENCE, NOT A SIMILARITY, AND IT WAS BEING OUTVOTED BY VOLUME.
@@ -608,6 +610,44 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     # names contained one of its words.
     _weights["exact"] = 4.0
     fused = rrf(results, weights=_weights)
+
+    # A NAMED FILTER IS A PROMISE, AND THIS KEEPS IT.
+    #
+    # "resume *.pdf" returned ResumeActivityItem.java and resumeonreboot - files whose
+    # NAMES contain "resume" - under a sentence that said ".pdf". The filter had 390
+    # PDFs; the fusion let path matches through, and a list that contradicts the query
+    # is worse than a short one.
+    #
+    # Rows that ALSO matched the words keep their fused score, so among the PDFs the
+    # ones mentioning "resume" come first - which is the question actually asked:
+    # PDFs that are resumes, not every PDF and not every file named "resume".
+    _meta_hits_now = trace.get("meta") or {}
+    if _meta_hits_now.get("hits"):
+        # THE FILTER'S OWN ROWS ARE THE ALLOWED SET. `rrf` keeps only a doc_id and a
+        # path, so there is no "was this from meta" flag to read here - the list the
+        # filter returned is the authority, and it was already computed.
+        _allowed = set()
+        for _mh in results.get("meta") or []:
+            _mid, _mpath = (_mh[0], _mh[1]) if len(_mh) == 3 else (_mh[0], None)
+            if _mpath:
+                _allowed.add(_mpath)
+            elif _mid is not None:
+                _row = store.by_id(_mid)
+                if _row:
+                    _allowed.add(_row[1])
+        if _allowed:
+            _keep = []
+            for _t in fused:
+                _inf = _t[1]
+                _p = _inf.get("path")
+                if not _p and _inf.get("doc_id") is not None:
+                    _r = store.by_id(_inf["doc_id"])
+                    _p = _r[1] if _r else None
+                if _p in _allowed:
+                    _keep.append(_t)
+            if _keep:
+                fused = _keep
+
 
     # AND THEN INTERLEAVE, BECAUSE A WEIGHT THAT PUTS THE RIGHT RESULT FIRST ALSO LETS IT OWN
     # THE WHOLE PAGE.

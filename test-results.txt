@@ -1,14 +1,11 @@
-## F. Metadata — parsed, not searched
+## G. Multi-hop
 
 | # | Query | Correct result | Proves |
 |---|---|---|---|
-| F1 | `files over 100 MB` | large files, sorted | size parsing |
-| F2 | `files over 10 gb` | few or none, and **does not crash** | unit handling |
-| F3 | `what did I change today` | files modified today | date parsing as offsets |
-| F4 | `files from last week` | the last seven days | relative dates |
-| F5 | `all the .md files` | markdown files | extension parsing |
-| F6 | `*.pdf` | PDFs | glob-shaped extension |
-| F7 | `files over 100 MB modified today` | **intersection**, not either | filters compose |
+| G1 | a query whose top result is a file that **names another file** | the second file appears in the results | the reference is followed |
+| G2 | the same query, checking the UI | it says a hop happened | the mechanism is visible, not magic |
+| G3 | a query with no references | **no hop, no delay** | it does not fire on everything |
+| G4 | any query over code | **finishes in under a second** | `self.compiler` is not treated as a file |
 
-**F7 is where this usually breaks**: two filters that each work alone and silently
-ignore each other when combined.
+**G4 is a regression test.** Dotted identifiers were once followed as paths, at
+**8 seconds per false reference and 35 per search** — 235 seconds for one query.

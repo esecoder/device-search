@@ -727,7 +727,10 @@ function render() {
   box.textContent = "";
   // Restored after layout: the rows are appended further down this function, so
   // setting scrollTop here would apply to an empty box and be clamped to zero.
-  if (_y) requestAnimationFrame(() => { box.scrollTop = _y; });
+  requestAnimationFrame(() => {
+    // A NEW QUERY STARTS AT THE TOP; GROWING THE LIST DOES NOT MOVE.
+    box.scrollTop = _y;
+  });
   // THE WHOLE BODY RUNS INSIDE A GUARD, AND THIS IS THE POINT OF THE GUARD.
   //
   // A search returned 10 results from the daemon, the request succeeded, and the user saw an

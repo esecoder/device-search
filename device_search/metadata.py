@@ -48,6 +48,30 @@ _TIME_RX = re.compile(
 
 _EXT_RX = re.compile(r"(?:^|\s)(\*?\.([a-z0-9]{1,8}))(?:\s|$)", re.I)
 
+# THE WORD PEOPLE TYPE, NOT THE EXTENSION THEY MEAN.
+#
+# "resume pdfs" and "CV pdfs" parsed to NOTHING - no filter at all - because the parser
+# only understood a literal ".pdf". The user asked for PDFs and got every kind of file
+# whose name contained "resume", which reads as the search ignoring half the sentence.
+_EXT_WORDS = {
+    "pdf": ".pdf", "pdfs": ".pdf",
+    "md": ".md", "markdown": ".md",
+    "txt": ".txt", "text": ".txt",
+    "csv": ".csv", "json": ".json", "xml": ".xml", "yaml": ".yaml", "yml": ".yml",
+    "html": ".html", "htm": ".html", "css": ".css",
+    "py": ".py", "python": ".py", "js": ".js", "ts": ".ts", "tsx": ".tsx",
+    "jsx": ".jsx", "go": ".go", "rs": ".rs", "java": ".java", "rb": ".rb",
+    "sh": ".sh", "sql": ".sql",
+    "doc": ".doc", "docs": ".doc", "docx": ".docx",
+    "xls": ".xls", "xlsx": ".xlsx", "ppt": ".ppt", "pptx": ".pptx",
+    "png": ".png", "jpg": ".jpg", "jpeg": ".jpeg", "gif": ".gif", "webp": ".webp",
+    "mp4": ".mp4", "mov": ".mov", "mp3": ".mp3", "wav": ".wav",
+}
+_EXT_WORD_RX = re.compile(
+    r"(?:^|\s)(" + "|".join(sorted(_EXT_WORDS, key=len, reverse=True)) + r")(?=\s|$)",
+    re.I)
+
+
 
 def parse(query: str) -> dict:
     """Turn a sentence into filters. Returns {} when nothing metadata-ish is present.
@@ -162,6 +186,13 @@ def parse(query: str) -> dict:
         _spans.append(m.span())
         f["ext"] = "." + m.group(2).lower()
         f["_ext"] = m.group(1)
+    elif _EXT_WORD_RX.search(query):
+        # A WORD THAT NAMES A KIND OF FILE. Consulted only when no literal
+        # extension was written, so ".zip" still wins over any word.
+        m2 = _EXT_WORD_RX.search(query)
+        _spans.append(m2.span())
+        f["ext"] = _EXT_WORDS[m2.group(1).lower()]
+        f["_ext"] = m2.group(1)
 
     # THE LEFTOVER, COMPUTED FROM THE MATCHED SPANS RATHER THAN GUESSED. THIS IS THE FIX.
     #
