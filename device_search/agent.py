@@ -498,7 +498,13 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     # disk the answer is "not on disk" - not eight files containing the word "from",
     # which is what happened: exact found nothing, the router broadened, and the
     # quoted search was answered by an unquoted one.
-    if not any(results.values()) and plan["kind"] not in ("literal", "empty"):
+    # NOT WHEN THE FILTER ALREADY ANSWERED. `run()` returns nothing for a pure filter,
+    # so `results` looked empty - but the filter had 14,203 rows waiting. Broadening
+    # then ran four more searches on "files from" and reported "broadened after an empty
+    # first pass" over a full list, which is both wasted work and a false statement
+    # about what happened.
+    if (not any(results.values()) and plan["kind"] not in ("literal", "empty")
+            and not pure_filter_early):
         extra = [b for b in ("exact", "keyword", "semantic", "path") if b not in plan["backends"]]
         trace["broadened"] = True
         trace["broadened_with"] = extra

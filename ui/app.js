@@ -631,7 +631,7 @@ async function run(q) {
   // machine with a working model stopped requesting answers until a settings tab had
   // been opened. `aiReady` now only decides whether to offer "Connect AI" when the
   // server says it could not answer.
-  const r = await api(`/api/search?q=${encodeURIComponent(q)}&k=25&ask=1${rr}${dd}&scope=${encodeURIComponent(scope)}`);
+  const r = await api(`/api/search?q=${encodeURIComponent(q)}&k=${PAGE}&ask=1${rr}${dd}&scope=${encodeURIComponent(scope)}`);
   if (!r.ok) { setStatus("err", r.error); results = []; render(); return; }
   // THE ANSWER IS KEPT SEPARATE FROM THE RESULTS, because it is a different kind of thing:
   // one is a list the user opens and checks, the other is a sentence that must be trusted or
@@ -1107,6 +1107,8 @@ function renderInner() {
     row.onclick = () => { sel = i; render(); open(false); };
     box.appendChild(row);
 
+  }
+ 
   // AND THE REST ARE ONE CLICK AWAY, WITH THE NUMBER STATED. A silent stop at 40 is
   // indistinguishable from "there are only 40" — which is why this says how many are left
   // rather than just offering to load more.
@@ -1136,7 +1138,7 @@ function renderInner() {
           // THE CURRENT QUERY, FROM THE BOX THE USER IS LOOKING AT.
           const _q = $("q").value.trim();
           const r2 = await api(`/api/search?q=${encodeURIComponent(_q)}`
-            + `&k=25&offset=${results.length}&ask=0`
+            + `&k=${PAGE}&offset=${results.length}&ask=0`
             + `&scope=${encodeURIComponent(scope)}`);
           const add = (r2.results || []).map((x) => ({ ...x, group: x.lexical ? "match" : "meaning" }));
           if (!add.length) { more.textContent = "No more results"; return; }
@@ -1150,7 +1152,6 @@ function renderInner() {
       };
       box.appendChild(more);
     }
-  }
 
   // PICTURES AND VIDEO COME LAST, NOT FIRST.
   //
