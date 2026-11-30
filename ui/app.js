@@ -21,6 +21,8 @@ let media = [];
 // HOW MANY THE MEDIA INDEX ACTUALLY HAS, so the section can say "8 of 1,210" instead
 // of implying there are eight pictures in the world.
 let mediaTotal = 0;
+// True while a render is appending to an existing list rather than replacing it.
+let growing = false;
 let answer = null;
 // WHETHER THE ROUTER CALLED THIS A QUESTION, AND WHY THERE IS NO ANSWER IF SO. Kept as
 // state rather than decided at render time, because the server is the thing that classified it
@@ -713,11 +715,19 @@ async function run(q) {
 // ---------------------------------------------------------------- render
 function render() {
   const box = $("results");
+  // KEEP THE SCROLL POSITION WHEN THE LIST GROWS; RESET ONLY FOR A NEW QUERY.
+  //
+  // This reset on EVERY render, so "Show more" jumped to the top of the list - the
+  // user clicked to see the next forty and was sent back to the first.
+  //
+  // The position is read BEFORE the box is emptied, because clearing its children
+  // sets scrollTop back to zero: read afterwards, it is always the top.
+  const _y = growing ? box.scrollTop : 0;
+  growing = false;
   box.textContent = "";
-  // A NEW RESULT SET STARTS AT THE TOP. Without this, a search made after scrolling
-  // through a long list opens halfway down the next one, and the best matches sit
-  // above the part of the window the user is looking at.
-  box.scrollTop = 0;
+  // Restored after layout: the rows are appended further down this function, so
+  // setting scrollTop here would apply to an empty box and be clamped to zero.
+  if (_y) requestAnimationFrame(() => { box.scrollTop = _y; });
   // THE WHOLE BODY RUNS INSIDE A GUARD, AND THIS IS THE POINT OF THE GUARD.
   //
   // A search returned 10 results from the daemon, the request succeeded, and the user saw an
@@ -1144,6 +1154,7 @@ function renderInner() {
           if (!add.length) { more.textContent = "No more results"; return; }
           results = results.concat(add);
           shown = results.length;
+          growing = true;
           render();
         } catch (e) {
           more.textContent = "Could not load more \u2014 click to retry";
