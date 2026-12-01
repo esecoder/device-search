@@ -1032,8 +1032,12 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     # restricted the list, so it was re-introducing a document the filter had excluded -
     # measured: "resume pdfs" led with `ATS HTML forms.txt`. A promise kept in one place
     # and broken in the next is not a promise.
-    _no_filter = not (trace.get("meta") or {}).get("hits")
-    if plan.get("kind") == "prose" and cands and _no_filter:
+    # A FILTER NARROWS THE PROMOTION, IT DOES NOT CANCEL IT. Skipping the promotion
+    # whenever a filter matched fixed "resume pdfs" returning a .txt and broke "novel
+    # pdfs" - the best meaning match could no longer lead. It runs, and the candidate
+    # must satisfy the filter to be eligible.
+    _mf_now = (trace.get("meta") or {}).get("filters") or {}
+    if plan.get("kind") == "prose" and cands:
         # THE COSINE, FROM THE SEMANTIC LIST - NOT `Candidate.score`, WHICH IS THE FUSED
         # RRF VALUE. Reading that as a similarity compared 0.13 against a 0.70 threshold
         # and never fired; the promotion looked implemented and did nothing.
@@ -1053,7 +1057,15 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
                                       score=float(_top[0][1]), sources=["semantic"],
                                       lexical=False)
             if _best is not None:
-                cands = [_best] + [c for c in cands if c is not _best]
+                # THE FILTER DECIDES ELIGIBILITY, NOT THE RANKING. And the check has to come
+                # BEFORE the outer test: written inside it, `_best` was set to None and then
+                # inserted anyway, putting a None into the results - which surfaced as
+                # "'NoneType' object has no attribute 'path'" in the next consumer.
+                if _best is not None and "ext" in _mf_now:
+                    if not _best.path.lower().endswith(str(_mf_now["ext"]).lower()):
+                        _best = None
+                if _best is not None:
+                    cands = [_best] + [c for c in cands if c is not _best]
 
     if use_llm and cands:
         cands, llm_report = llm_rerank(query, cands)
