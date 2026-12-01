@@ -1028,7 +1028,12 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     #
     # A cosine of 0.76 against a 0.63 floor is not a weak signal, and for a prose query
     # it is the ONLY signal that understood the sentence. It leads.
-    if plan.get("kind") == "prose" and cands:
+    # NOT WHEN A FILTER IS PRESENT. The promotion below runs AFTER the filter has
+    # restricted the list, so it was re-introducing a document the filter had excluded -
+    # measured: "resume pdfs" led with `ATS HTML forms.txt`. A promise kept in one place
+    # and broken in the next is not a promise.
+    _no_filter = not (trace.get("meta") or {}).get("hits")
+    if plan.get("kind") == "prose" and cands and _no_filter:
         # THE COSINE, FROM THE SEMANTIC LIST - NOT `Candidate.score`, WHICH IS THE FUSED
         # RRF VALUE. Reading that as a similarity compared 0.13 against a 0.70 threshold
         # and never fired; the promotion looked implemented and did nothing.
