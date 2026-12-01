@@ -41,6 +41,26 @@ HOME = Path.home()
 INDEX_FORMAT = 2
 
 INDEX_DIR = HOME / ".device-search"
+
+# MODELS LIVE IN THE DATA DIRECTORY, NOT IN TEMP.
+#
+# MEASURED: fastembed had put 2.5 GB in /var/folders/.../T/fastembed_cache - macOS's
+# TEMPORARY directory, which the system purges. Every model would be deleted by a
+# cleanup and downloaded again, on a connection the user may be paying for by the
+# megabyte. A search tool that silently re-fetches 2.5 GB is not "self-contained".
+#
+# These are read by fastembed and huggingface_hub at import time, so they are set here
+# rather than at each call site: one place decides where 2.5 GB lives.
+MODELS_DIR = INDEX_DIR / "models"
+try:
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("FASTEMBED_CACHE_PATH", str(MODELS_DIR))
+    os.environ.setdefault("HF_HOME", str(MODELS_DIR))
+    # huggingface_hub reads this one BEFORE HF_HOME in some versions.
+    os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(MODELS_DIR / "hub"))
+except OSError:
+    # A read-only home is not a reason to fail; the default cache still works.
+    pass
 DB_PATH = INDEX_DIR / "index.db"
 VEC_PATH = INDEX_DIR / "vectors.npy"
 META_PATH = INDEX_DIR / "meta.json"
