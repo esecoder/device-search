@@ -364,6 +364,28 @@ def cmd_image_search(args) -> int:
     return 0
 
 
+def cmd_setup_model(args) -> int:
+    """Fetch one setup component. Run as a child so it can be cancelled."""
+    from . import setup
+    key = args.key
+    if key not in setup.COMPONENTS:
+        print(f" unknown component: {key}")
+        return 2
+    print(f" fetching {setup.COMPONENTS[key]['name']} ...", flush=True)
+    if key == 'text':
+        from .semantic import build_embedder
+        build_embedder()
+    elif key == 'images':
+        from fastembed import ImageEmbedding, TextEmbedding
+        ImageEmbedding(model_name='google/siglip2-base-patch16-224')
+        TextEmbedding(model_name='google/siglip2-base-patch16-224')
+    elif key == 'audio':
+        from .audio import WhisperModel
+        WhisperModel('tiny')
+    print(" done", flush=True)
+    return 0
+
+
 def cmd_index(args) -> int:
     ensure_index_dir()
 
@@ -1072,6 +1094,10 @@ def main(argv=None) -> int:
                    help="also index node_modules / .venv (off by default: they drown results)")
     p.add_argument("--yes", action="store_true", help="skip the 'type everything' confirmation")
     p.set_defaults(fn=cmd_setup)
+
+    p = sub.add_parser("setup-model", help=argparse.SUPPRESS)
+    p.add_argument("key")
+    p.set_defaults(fn=cmd_setup_model)
 
     p = sub.add_parser("index", help="crawl and build the index")
     p.add_argument("--rebuild", action="store_true")

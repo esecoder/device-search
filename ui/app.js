@@ -23,6 +23,8 @@ let media = [];
 let mediaTotal = 0;
 // True while a render is appending to an existing list rather than replacing it.
 let growing = false;
+// One setup check per session - the components do not change mid-search.
+let setupChecked = false;
 let answer = null;
 // WHETHER THE ROUTER CALLED THIS A QUESTION, AND WHY THERE IS NO ANSWER IF SO. Kept as
 // state rather than decided at render time, because the server is the thing that classified it
@@ -1175,7 +1177,33 @@ function renderInner() {
   // query looked like a filename and the answer was a filename; media is a
   // secondary observation about a search, never the headline.
 
-  if (media && media.length) {
+    // A PICTURE QUESTION WITH NO PICTURE INDEX IS NOT AN EMPTY RESULT.
+    //
+    // Without SigLIP the media section renders nothing at all, so "a screenshot of
+    // code" looks exactly like "there is no such image on this machine" - the one
+    // answer a search tool must never give by accident. The component is 2.4 GB, so
+    // it is offered rather than fetched.
+    if ((!media || !media.length) && !setupChecked) {
+      setupChecked = true;
+      api('/api/setup').then((s) => {
+        if (!s.ok) return;
+        const img = (s.components || {}).images;
+        if (!img || img.installed) return;
+        const d = document.createElement('div');
+        d.className = 'answer note';
+        const t = document.createElement('div');
+        t.className = 'answer-text';
+        t.textContent = 'Picture search is not set up (2.4 GB), so images were not looked at.';
+        const b = document.createElement('button');
+        b.className = 'answer-cta';
+        b.textContent = 'Set up picture search';
+        b.onclick = () => Setup.open('storage');
+        d.append(t, b);
+        box.appendChild(d);
+      }).catch(() => {});
+    }
+
+    if (media && media.length) {
     const mh = document.createElement("div");
     mh.className = "group-head";
     mh.textContent = "LOOKS LIKE THIS";

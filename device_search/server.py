@@ -1846,6 +1846,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, ENGINE.stats())
             elif url.path == "/api/uninstall-info":
                 self._send(200, ENGINE.uninstall_info())
+            elif url.path == "/api/setup":
+                from . import setup as _setup
+                self._send(200, _setup.status())
+            elif url.path == "/api/setup/progress":
+                from . import setup as _setup
+                self._send(200, _setup.progress())
             elif url.path == "/api/storage":
                 # WHAT IS ON DISK, AND WHAT EACH PART BUYS. A user cannot decide
                 # about 7 GB they did not know existed.
@@ -1933,6 +1939,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         path_q = urlparse(self.path)
 
+        if path_q.path == "/api/setup/download":
+            from . import setup as _setup
+            import json as _json2
+            body = _json2.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            self._send(200, _setup.start((body or {}).get("key", "")))
+        elif path_q.path == "/api/setup/cancel":
+            from . import setup as _setup
+            self._send(200, _setup.cancel())
         if path_q.path == "/api/build-media":
             """Start an image or media build in a thread."""
             import json as _json

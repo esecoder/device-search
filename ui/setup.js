@@ -194,6 +194,92 @@ const childrenCache = new Map();
       total.textContent = `${gb(r.total)} in ${r.directory}  \u00b7  ${gb(r.free)} free on this disk`;
       host2.appendChild(total);
 
+        // ---------------------------------------------------------------- setup
+        //
+        // WHAT THE APP DOWNLOADS, WHAT IT COSTS, AND WHAT IS MISSING.
+        //
+        // Every one of these used to arrive silently: SigLIP is 2.4 GB and was fetched
+        // on the first picture search with no prompt and no progress. A user on a metered
+        // connection had no way to know it was happening, and no way to stop it.
+        const setupBox = document.createElement("div");
+        setupBox.className = "setup-list";
+        host2.appendChild(setupBox);
+        const fmt = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB`
+                        : n >= 1e6 ? `${(n / 1e6).toFixed(0)} MB`
+                        : `${Math.max(1, (n / 1e3).toFixed(0))} KB`;
+
+        async function paintSetup() {
+          const s = await api("/api/setup");
+          if (!s.ok) return;
+          setupBox.textContent = "";
+          const head = document.createElement("div");
+          head.className = "setup-head";
+          head.textContent = "Components";
+          setupBox.appendChild(head);
+          for (const [key, c] of Object.entries(s.components)) {
+            const row = document.createElement("div");
+            row.className = "setup-row";
+            const title = document.createElement("div");
+            title.className = "setup-title";
+            title.textContent = `${c.name} \u00b7 ${fmt(c.size_bytes)}`;
+            const det = document.createElement("div");
+            det.className = "setup-detail";
+            det.textContent = c.installed
+              ? `${c.detail}`
+              : `${c.detail} Not installed \u2014 needed for ${c.needed_for}.`;
+            const state = document.createElement("span");
+            state.className = "setup-state" + (c.installed ? " on" : " off");
+            state.textContent = c.installed ? "installed" : (c.partial ? `${c.percent}%` : "not installed");
+            row.append(title, det, state);
+            if (!c.installed) {
+              const b = document.createElement("button");
+              b.className = "answer-cta";
+              b.textContent = `Download (${fmt(c.size_bytes)})`;
+              b.onclick = async () => {
+                b.disabled = true;
+                b.textContent = "Starting\u2026";
+                const st = await api("/api/setup/download", { method: "POST", body: { key } });
+                if (!st.ok || !st.started) { b.textContent = st.reason || "Could not start"; return; }
+                pollDownload(key, row, b);
+              };
+              row.appendChild(b);
+            }
+            setupBox.appendChild(row);
+          }
+        }
+
+        function pollDownload(key, row, btn) {
+          const bar = document.createElement("div");
+          bar.className = "setup-progress";
+          const fill = document.createElement("div");
+          fill.className = "setup-progress-fill";
+          const label = document.createElement("span");
+          label.className = "setup-progress-label";
+          const cancel = document.createElement("button");
+          cancel.className = "setup-cancel";
+          cancel.textContent = "Cancel";
+          cancel.onclick = async () => { await api("/api/setup/cancel", { method: "POST", body: {} }); };
+          bar.append(fill, label, cancel);
+          row.appendChild(bar);
+          btn.style.display = "none";
+          const tick = async () => {
+            const p = await api("/api/setup/progress");
+            if (!p.ok) return;
+            fill.style.width = `${p.percent}%`;
+            label.textContent = `${p.percent}% of ${fmt(p.size_bytes)} \u00b7 ${p.elapsed}s`;
+            if (p.running) { setTimeout(tick, 700); return; }
+            cancel.remove();
+            if (p.percent >= 100) { label.textContent = "Installed"; setTimeout(paintSetup, 800); }
+            else if (p.failed) { label.textContent = "Stopped \u2014 the downloaded part is kept"; }
+            else { label.textContent = "Cancelled"; }
+            setTimeout(paintSetup, 1200);
+          };
+          tick();
+        }
+
+        paintSetup();
+
+
       // UNINSTALL, AT THE BOTTOM WHERE IT CANNOT BE PRESSED BY ACCIDENT.
       // Dragging the app to the Trash removes the program and leaves all of this
       // behind. A user who wants their disk back needs a way to say so.
