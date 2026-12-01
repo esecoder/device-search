@@ -1540,6 +1540,11 @@ class Engine:
             "roots": self.store.get_meta("roots"),
             "langs": s["langs"][:10],
             "semantic": self.semantic_note,
+            # WHETHER IT IS ACTUALLY LOADED, not whether a note describing it exists.
+            # `semantic_note` is set even when `load()` fails, so health reported
+            # "BAAI/bge-small-en-v1.5 via ONNX" on a daemon whose semantic index had
+            # not loaded - and every search silently ran without meaning search.
+            "semantic_loaded": self.semantic is not None,
         }
 
 
@@ -1679,6 +1684,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "version": "0.1",
                              "documents": ENGINE.store.count(),
                              "semantic": ENGINE.semantic_note,
+                             "semantic_loaded": ENGINE.semantic is not None,
                              # THE WARNING TRAVELS ON THE CHEAP POLL. The UI polls health
                              # every few seconds; making it also fetch /api/index/status just to
                              # know whether to draw a banner would double the polling for one

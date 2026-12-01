@@ -609,6 +609,22 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     # fragment was found - 13 hits, 0.1 seconds - and then buried by files whose
     # names contained one of its words.
     _weights["exact"] = 4.0
+
+    # MEANING IS EVIDENCE FOR THE QUESTIONS ONLY IT CAN ANSWER.
+    #
+    # Semantic is capped at 5 results by measurement, while `path` returns 400 weighted
+    # 4.0. RRF counts LISTS, so five good semantic hits ranked 1-5 lose to four hundred
+    # filename matches ranked 1-400 - measured: "a game of thrones" returned folders
+    # called `game` and never the book, even though the book scored 0.76 against a 0.63
+    # floor. The cap is right; the weight that made it irrelevant was not.
+    if plan.get("kind") == "prose":
+        _weights["semantic"] = 8.0
+        # AND THE LIST THAT BURIES IT IS CUT. `path` returns PER_BACKEND results, and
+        # four hundred filename matches in a fusion that counts lists will outvote any
+        # five rows a better backend can offer. RRF's assumption - that every list is
+        # worth the same - is false when one list is 400 guesses about a filename and
+        # another is the document actually being described.
+        results["path"] = results.get("path", [])[:25]
     fused = rrf(results, weights=_weights)
 
     # A NAMED FILTER IS A PROMISE, AND THIS KEEPS IT.
@@ -760,7 +776,13 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     elif _kind == "filename":
         _primary = "path" # "where is config.py"
     else:
-        _primary = "keyword" # prose: the words are the evidence
+        # PROSE IS A MEANING QUESTION, AND NOBODY TYPES A SENTENCE TO FIND A FILENAME.
+        #
+        # This led with `keyword`, so "a game of thrones" put four hundred files whose
+        # NAMES contain "game" above the book that scored 0.76 against a 0.63 floor -
+        # the one result the query was actually describing. The words are evidence for
+        # a fragment; for a sentence, what the sentence MEANS is the evidence.
+        _primary = "semantic" if results.get("semantic") else "keyword"
     # IF THE PRIMARY FOUND NOTHING, the next-strongest takes the lead rather than leaving
     # the top of the list to whatever happens to be first in the dict.
     if not _by_backend.get(_primary):
@@ -995,6 +1017,38 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
         trace["hop"] = hop_trace
     except Exception as e:
         trace["hop"] = {"error": f"{type(e).__name__}: {e}"}
+
+    # A STRONG MEANING MATCH LEADS A SENTENCE.
+    #
+    # Measured: "a game of thrones" ranked the book at index 25, behind twenty-five
+    # folders and PHP classes whose NAMES contain "game". The fusion, the weights and
+    # the primary-backend rule each looked reasonable and each failed to move it,
+    # because a sentence can match a filename in four places and only one document in
+    # meaning - and RRF counts matches, not whether they answer the question.
+    #
+    # A cosine of 0.76 against a 0.63 floor is not a weak signal, and for a prose query
+    # it is the ONLY signal that understood the sentence. It leads.
+    if plan.get("kind") == "prose" and cands:
+        # THE COSINE, FROM THE SEMANTIC LIST - NOT `Candidate.score`, WHICH IS THE FUSED
+        # RRF VALUE. Reading that as a similarity compared 0.13 against a 0.70 threshold
+        # and never fired; the promotion looked implemented and did nothing.
+        _top = (results.get("semantic") or [])
+        if _top and float(_top[0][1]) >= 0.62:
+            _sid = _top[0][0]
+            _best = next((c for c in cands if c.doc_id == _sid), None)
+            if _best is None:
+                # IT WAS CUT BEFORE THIS POINT. `cands` is truncated to `top_k` earlier,
+                # so the best meaning match in the corpus was no longer in the list. Building
+                # it from the store is what makes the promotion real rather than decorative.
+                _row = store.by_id(_sid)
+                if _row:
+                    _best = Candidate(doc_id=_sid, path=_row[1], lang=_row[2] or "",
+                                      n_lines=_row[3] or 0,
+                                      snippet=(_row[4] or "").strip()[:200],
+                                      score=float(_top[0][1]), sources=["semantic"],
+                                      lexical=False)
+            if _best is not None:
+                cands = [_best] + [c for c in cands if c is not _best]
 
     if use_llm and cands:
         cands, llm_report = llm_rerank(query, cands)
