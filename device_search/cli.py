@@ -579,8 +579,11 @@ def _build_vectors(store: Store, resume: bool = True) -> None:
 
     # THE FINGERPRINT IS TAKEN OVER THE WHOLE INDEX, not just the todo set, because that is
     # what a later search will compare against to decide whether these vectors are still valid.
+    # ONLY WHAT CAN BE EMBEDDED. Directories have no text, so including them inflated
+    # both the document count and the todo list with rows that produce no chunks.
     rows = list(store.conn.execute(
-        "SELECT id, path, lang, n_lines, text, mtime FROM documents ORDER BY id"))
+        "SELECT id, path, lang, n_lines, text, mtime FROM documents "
+        "WHERE is_dir = 0 AND text IS NOT NULL AND LENGTH(text) > 0 ORDER BY id"))
     doc_count = len(rows)
     doc_max_id = max((r[0] for r in rows), default=0)
     doc_mtime_sum = float(sum(r[5] or 0 for r in rows))
@@ -642,6 +645,27 @@ def _build_vectors(store: Store, resume: bool = True) -> None:
           f"(~{est_chunks - done_chunks:,} chunks, project total {est_chunks:,}; "
           f"{bpc:.0f} bytes/chunk, {basis})")
     print(f" in {SHARD_DOCS}-document shards")
+
+    # A JOB THAT TAKES HOURS IS NOT ONE TO START WITHOUT ASKING.
+    #
+    # Measured here: 4,488 of 597,000 documents are embedded, so `todo` is ~592,000
+    # - about eighteen hours. The command printed that and began. Someone who typed
+    # `ds index` to pick up a few changed files started an overnight run.
+    limit = getattr(args, "limit", 0) or 0
+    if limit and len(todo) > limit:
+        print(f" --limit {limit:,}: embedding the first {limit:,} of {len(todo):,}")
+        todo = todo[:limit]
+    if len(todo) > 2_000:
+        print()
+        print(f" this is {len(todo):,} documents; {already:,} are already embedded.")
+        print(" nothing is lost by stopping - completed shards are kept and it resumes.")
+        try:
+            if input(" continue? [y/N] ").strip().lower() not in ("y", "yes"):
+                print(" stopped. Nothing was changed.")
+                return
+        except (EOFError, KeyboardInterrupt):
+            print(" stopped.")
+            return
     print(f" interrupt any time — completed shards are kept and this resumes here")
 
     from .runtime import MEASURED
@@ -1056,6 +1080,10 @@ def main(argv=None) -> int:
     # something that silently happens because resume could not tell the difference.
     p.add_argument("--restart", action="store_true",
                    help="discard completed vector shards and start the embedding over")
+    # BOUND THE JOB. `ds index` embeds everything not yet embedded, which on a corpus that
+    # is 0.5% covered is eighteen hours. A limit turns that into a decision.
+    p.add_argument("--limit", type=int, default=0,
+                   help="embed at most N documents this run (0 = no limit)")
     p.set_defaults(fn=cmd_index)
 
     p = sub.add_parser("search", help="search the index")
