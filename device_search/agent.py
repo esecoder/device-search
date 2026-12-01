@@ -1011,8 +1011,8 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
                 # matching the question. Sorting them first would put a
                 # referenced file above the one that mentioned it.
                 cands.append(Candidate(doc_id=doc_id, path=path,
-                                        lang=row[3] or "",
-                                        n_lines=row[5] or 0,
+                                        lang=row[2] or "",
+                                        n_lines=row[3] or 0,
                                         score=0.0, sources=["hop"], lexical=True))
         trace["hop"] = hop_trace
     except Exception as e:
