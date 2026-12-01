@@ -1037,7 +1037,15 @@ def search(query: str, store, semantic=None, use_llm: bool = False,
     # pdfs" - the best meaning match could no longer lead. It runs, and the candidate
     # must satisfy the filter to be eligible.
     _mf_now = (trace.get("meta") or {}).get("filters") or {}
-    if plan.get("kind") == "prose" and cands:
+    # A NAME THAT MATCHES THE QUERY OUTRANKS A MEANING GUESS.
+    #
+    # Promoting on cosine alone made "the AI stack document" return a CV, because a
+    # 0.65 similarity beat a file literally called AI-STACK.md. Meaning is evidence
+    # when the words do not name anything; when they do, the name is the answer.
+    _words = [w for w in query.lower().split() if len(w) > 2]
+    _named = any(all(w in (c.path or "").lower() for w in _words)
+                 for c in cands[:3]) if _words else False
+    if plan.get("kind") == "prose" and cands and not _named:
         # THE COSINE, FROM THE SEMANTIC LIST - NOT `Candidate.score`, WHICH IS THE FUSED
         # RRF VALUE. Reading that as a similarity compared 0.13 against a 0.70 threshold
         # and never fired; the promotion looked implemented and did nothing.

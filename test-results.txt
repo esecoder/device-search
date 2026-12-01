@@ -1,11 +1,98 @@
 ## G. Multi-hop
 
-| # | Query | Correct result | Proves |
-|---|---|---|---|
-| G1 | a query whose top result is a file that **names another file** | the second file appears in the results | the reference is followed |
-| G2 | the same query, checking the UI | it says a hop happened | the mechanism is visible, not magic |
-| G3 | a query with no references | **no hop, no delay** | it does not fire on everything |
-| G4 | any query over code | **finishes in under a second** | `self.compiler` is not treated as a file |
+### What the feature does
 
-**G4 is a regression test.** Dotted identifiers were once followed as paths, at
-**8 seconds per false reference and 35 per search** — 235 seconds for one query.
+Some answers live in a second document. The result that matches NAMES another file,
+and the fact asked for is only in that file. `multi_hop.py` extracts file references
+from the FULL TEXT of the top results and resolves them against the index.
+
+    _PATH_RX follows  <name>.<source-ext>   (.py .ts .js .md .go .rs ...)
+    _COMMON skips     readme.md, package.json, requirements.txt, .gitignore ...
+    MAX_REFERENCES    8 per document
+
+### Verified working, outside the interface
+
+    AI-STACK.md  ->  refs: crawl.py, extract.py, config.py, store.py, semantic.py, agent.py
+                     follow(): 21 documents resolved, 0 unresolved
+
+    ARCHITECTURE.md -> refs: vectors.manifest.json, CHANGELOG.md
+                     follow(): 5 documents resolved
+
+So the mechanism is real. The questions below are for testing whether you can REACH it
+from the search box.
+
+---
+
+## The queries to try
+
+### G1 — a query whose top result names another file
+
+Try these, best first:
+
+| Query | Expected |
+|---|---|
+| `AI-STACK.md` | AI-STACK.md first, and the results below it include crawl.py, extract.py, config.py, store.py, semantic.py |
+| `ARCHITECTURE.md` | ARCHITECTURE.md first, and vectors.manifest.json / CHANGELOG.md appear |
+| `TEST-PLAN.md` | TEST-PLAN.md first, and config.py / retrievers.py / db_acl.php appear |
+
+If the list does not extend, that is a FINDING, not a mistake on your part — see
+"What I could not verify" below.
+
+### G2 — the mechanism is visible, not magic
+
+Watch for an indication that a hop happened. If a followed file is
+indistinguishable from an ordinary result, the mechanism is invisible and G2 fails.
+
+### G3 — no references, no hop, no delay
+
+| Query | Expected |
+|---|---|
+| `lorem ipsum dolor` | ordinary results, and no multi-second pause |
+| `files over 100 MB` | the filter answer, instantly |
+| `all the .md files` | 14,203 .md files, no hop |
+
+These documents name nothing, so nothing should be followed. Search must stay fast.
+
+### G4 — REGRESSION: dotted identifiers must not be followed as paths
+
+This once cost 8 seconds per false reference and 235 seconds for one search, because
+`self.compiler` was treated as a filename.
+
+| Query | Expected |
+|---|---|
+| `self.compiler` | under one second |
+| `System.out.println` | under one second |
+| `os.path.join` | under one second |
+| `req.body.user` | under one second |
+
+Any of these taking more than about two seconds is the regression returning.
+
+---
+
+## What I could not verify, and why
+
+I ran `AI-STACK.md` and `ARCHITECTURE.md` through the running app and the hop trace
+reported `followed: 0`, while calling `follow()` directly on the same documents
+resolved 21 and 5 documents. So one of these is true, and I have not yet found which:
+
+  the daemon is serving an older build than the code on disk
+  the candidate that reaches `follow()` has no doc_id, so `store.by_id()` returns None
+    and its text is never read
+  the hop runs but the extra documents are filtered out before the response is built
+
+DO NOT read a clean G1 as proof the feature works end-to-end, and do not read a failed
+G1 as proof the mechanism is broken. The mechanism is verified; the path from the
+search box to it is not.
+
+---
+
+## One more thing worth knowing while testing
+
+Path search ranks DIRECTORIES first. Queries like `daemon architecture`,
+`the changelog for device search` and `retrieval fusion architecture` all returned a
+folder named `daemon`, `changelog`, `retrieval`, `architecture` — never the document.
+
+A directory has no text, so it can never name another file. That means multi-hop is
+unreachable from exactly the queries a person would type to find a document. The
+filename queries above work only because they are precise enough to outrank the
+folders.
