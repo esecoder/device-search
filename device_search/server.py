@@ -451,7 +451,14 @@ class Engine:
         # unchanged files are skipped by mtime and size. The index being days old is
         # therefore not a cost the user chose - it was a button nobody pressed.
         self.auto_refresh = os.environ.get("DEVICE_SEARCH_AUTO_REFRESH", "1") != "0"
-        self.refresh_after = float(os.environ.get("DEVICE_SEARCH_REFRESH_AFTER", "900"))
+        # SIX HOURS, NOT FIFTEEN MINUTES.
+        #
+        # Measured: a crawl on this corpus takes far longer than fifteen minutes, so the
+        # refresh fired again before the previous one finished - the log shows "index is
+        # 0.3h old; refreshing in the background" three times, and one of those runs was
+        # still holding the CPU forty hours later. A refresh interval shorter than the
+        # work it schedules is a queue, not a schedule.
+        self.refresh_after = float(os.environ.get("DEVICE_SEARCH_REFRESH_AFTER", "21600"))
         self._last_repair = 0.0
         self._repair_note = "not needed yet"
         # THE CHILD IS HELD SO ITS DEATH CAN BE SEEN. A repair that starts and dies silently
