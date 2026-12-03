@@ -1243,3 +1243,12 @@ kbd {
 .setup-cancel { position: relative; margin-left: auto; font-size: 11px;
   background: none; border: 0; color: inherit; opacity: .75; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px; }
+
+/* WHAT ELSE THIS CAN DO. Each row states what it buys and what it costs; nothing is
+   preselected, because an 18-hour job is a decision and not a default. */
+.setup-extras { margin-top: 20px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); }
+.setup-extra { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; cursor: pointer; }
+.setup-extra input { margin-top: 3px; flex: 0 0 auto; }
+.setup-extra-title { font-size: 13px; font-weight: 600; }
+.setup-extra-gain { font-size: 12px; opacity: .7; line-height: 1.4; }
+.setup-extra-cost { font-size: 11px; opacity: .55; margin-top: 2px; }

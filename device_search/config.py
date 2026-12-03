@@ -82,8 +82,28 @@ def curated_roots() -> list[Path]:
     candidates = [
         HOME / "Documents", HOME / "Desktop", HOME / "Downloads",
         HOME / "WebstormProjects", HOME / "IdeaProjects", HOME / "Projects",
+        # APPLICATIONS, BECAUSE PEOPLE SEARCH FOR THEM BY NAME.
+        #
+        # Measured: `screenshot.app` returned nothing, and it was not a ranking fault -
+        # Screenshot.app lives in /System/Applications, which no root covered. Every
+        # launcher on this platform finds applications by name; a search tool that does
+        # not is missing the one thing users type most.
+        #
+        # These are a few hundred bundle directories, not a second corpus.
+        Path("/Applications"),
+        Path("/System/Applications"),
+        Path("/System/Applications/Utilities"),
+        HOME / "Applications",
     ]
-    return [p for p in candidates if p.is_dir()]
+    out, seen = [], set()
+    for p in candidates:
+        try:
+            if p.is_dir() and str(p) not in seen:
+                seen.add(str(p))
+                out.append(p)
+        except OSError:
+            pass
+    return out
 
 
 MODES = {

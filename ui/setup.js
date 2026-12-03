@@ -877,6 +877,62 @@ const childrenCache = new Map();
     host.appendChild(whole);
 
     const foot = document.createElement("div");
+    // ---------------------------------------------------------------- extras
+    //
+    // WHAT ELSE THIS CAN DO, WITH THE PRICE ON THE LABEL.
+    //
+    // A new user finishes the crawl and believes the app is fully set up. It is not:
+    // meaning search covers 0.5% of the corpus, and video and audio are indexed by name
+    // only. The result is `novel pdfs` returning nothing from an app that looks
+    // finished - the exact failure this project keeps producing.
+    //
+    // Each option states what it buys and what it costs, and none is preselected.
+    // Everything can also be started later from Settings.
+    const extrasBox = document.createElement("div");
+    extrasBox.className = "setup-extras";
+    const eh = document.createElement("div");
+    eh.className = "setup-head";
+    eh.textContent = "What else should I search?";
+    extrasBox.appendChild(eh);
+    const chosenExtras = new Set();
+
+    const OPTIONS = [
+      { key: "meaning", title: "Meaning",
+        gain: "Find files by what they are about, not the words they contain.",
+        cost: "~18 h \u00b7 ~6.5 GB \u00b7 runs in the background" },
+      { key: "pictures", title: "Pictures",
+        gain: "Describe a photo or a screenshot and find it.",
+        cost: "2.4 GB download \u00b7 ~10 min" },
+      { key: "video", title: "Video",
+        gain: "Search inside recordings, not just their filenames.",
+        cost: "~25 min" },
+      { key: "audio", title: "Audio",
+        gain: "Turn speech in recordings into searchable text.",
+        cost: "~5 min" },
+    ];
+    for (const o of OPTIONS) {
+      const row = document.createElement("label");
+      row.className = "setup-extra";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.onchange = () => { cb.checked ? chosenExtras.add(o.key) : chosenExtras.delete(o.key); };
+      const body = document.createElement("div");
+      const t = document.createElement("div");
+      t.className = "setup-extra-title";
+      t.textContent = o.title;
+      const g = document.createElement("div");
+      g.className = "setup-extra-gain";
+      g.textContent = o.gain;
+      const c = document.createElement("div");
+      c.className = "setup-extra-cost";
+      c.textContent = o.cost;
+      body.append(t, g, c);
+      row.append(cb, body);
+      extrasBox.appendChild(row);
+    }
+    host.appendChild(extrasBox);
+    render._extras = chosenExtras;
+
     foot.className = "setup-foot";
     const go = document.createElement("button");
     go.className = "primary";
@@ -981,6 +1037,27 @@ const childrenCache = new Map();
     }
     close();
     setBanner("info", "Indexing… 0%");
+
+    // THE OPT-INS CHOSEN ABOVE, STARTED AFTER THE CRAWL IS UNDER WAY.
+    //
+    // Started after, not before, so they do not compete for the same CPU and make
+    // the first search take twenty minutes instead of two.
+    const extraJobs = render._extras || new Set();
+    for (const key of extraJobs) {
+      try {
+        if (key === "meaning") {
+          // The crawl already embeds what it indexes; asking again is what pushes
+          // coverage past the files that changed and into the rest of the corpus.
+          await api("/api/index", { method: "POST", body: {} });
+        } else if (key === "pictures") {
+          await api("/api/build-media", { method: "POST", body: { kind: "images" } });
+        } else if (key === "video") {
+          await api("/api/build-media", { method: "POST", body: { kind: "video" } });
+        } else if (key === "audio") {
+          await api("/api/build-media", { method: "POST", body: { kind: "audio" } });
+        }
+      } catch (_) {}
+    }
     startPolling();
   }
 
