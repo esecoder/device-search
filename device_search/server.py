@@ -319,6 +319,67 @@ _COUNT_CACHE: dict = {"at": 0.0, "data": {}}
 _CORPUS_CACHE: dict = {"at": 0.0, "text": 0, "files": 0}
 
 
+# ---------------------------------------------------------------- search cache
+#
+# THE RETRIEVAL IS CACHED, NOT THE ANSWER.
+#
+# A repeat query costs exactly what the first one did - about 200ms of index work -
+# and typing is mostly repeats: backspace, retype, the same three queries while you
+# read. Caching the rows makes a repeated query immediate.
+#
+# THE ANSWER IS NOT CACHED, DELIBERATELY. `ask=1` spends money and the text can differ
+# between runs; a cached answer would make a wrong one permanent, and a cached citation
+# would point at a file that has since changed. Only `ask=0` is stored.
+#
+# INVALIDATION IS ONE COUNTER, bumped whenever `indexed_at` changes. A cache keyed on
+# content that changed underneath it is the stale-index problem again, in miniature.
+_CACHE: dict = {}
+_CACHE_ORDER: list = []
+_CACHE_LOCK = __import__("threading").Lock()
+_CACHE_STAMP: float = -1.0
+_CACHE_MAX = 300
+_CACHE_TTL = 600.0
+
+
+def _cache_key(query: str, scope: str, k: int, offset: int) -> tuple:
+    return (query.strip().lower(), scope, int(k), int(offset))
+
+
+def cache_get(query: str, scope: str, k: int, offset: int) -> dict | None:
+    global _CACHE_STAMP
+    import time as _t
+    try:
+        stamp = float(ENGINE.store.get_meta("indexed_at") or 0)
+    except Exception:
+        return None
+    with _CACHE_LOCK:
+        if stamp != _CACHE_STAMP:
+            # THE INDEX CHANGED. Every entry describes a corpus that no longer exists.
+            _CACHE.clear()
+            _CACHE_ORDER.clear()
+            _CACHE_STAMP = stamp
+        key = _cache_key(query, scope, k, offset)
+        hit = _CACHE.get(key)
+        if not hit:
+            return None
+        at, payload = hit
+        if _t.time() - at > _CACHE_TTL:
+            _CACHE.pop(key, None)
+            return None
+        return payload
+
+
+def cache_put(query: str, scope: str, k: int, offset: int, payload: dict) -> None:
+    import time as _t
+    with _CACHE_LOCK:
+        key = _cache_key(query, scope, k, offset)
+        _CACHE[key] = (_t.time(), payload)
+        _CACHE_ORDER.append(key)
+        while len(_CACHE_ORDER) > _CACHE_MAX:
+            old = _CACHE_ORDER.pop(0)
+            _CACHE.pop(old, None)
+
+
 def counts_cached(store) -> dict:
     """counts_by_ext, memoised for a minute.
 
@@ -1814,10 +1875,52 @@ class Handler(BaseHTTPRequestHandler):
                 deep = (q.get("deep") or ["0"])[0] == "1"
                 scope = (q.get("scope") or ["all"])[0]
                 ENGINE._llm_env()
-                self._send(200, ENGINE.search(query, k=k, use_llm=llm, ask=ask,
-                                              meta_offset=meta_offset,
-                                              media_offset=media_offset,
-                                              rerank=rerank, deep=deep, scope=scope))
+                if not (ask or llm or rerank or deep) and scope in ("all", "text"):
+                    _hit = cache_get(query, scope, k, meta_offset)
+                    if _hit is not None:
+                        _hit = dict(_hit)
+                        _hit["cached"] = True
+                        _hit["took_ms"] = 0
+                        self._send(200, _hit)
+                        return
+
+                _resp = ENGINE.search(query, k=k, use_llm=llm, ask=ask,
+                                       meta_offset=meta_offset,
+                                       media_offset=media_offset,
+                                       rerank=rerank, deep=deep, scope=scope)
+                # ONLY PLAIN SEARCHES ARE CACHED. `ask=1` spends money and its text
+                # can differ between runs; caching it would make one answer permanent.
+                if not (ask or llm or rerank or deep) and scope in ("all", "text"):
+                    cache_put(query, scope, k, meta_offset, _resp)
+                # A FILE THAT EXISTS BUT IS OUTSIDE THE FOLDERS I SEARCH IS NOT
+                # "NOT FOUND". Measured: `screenshot.app` returned nothing, and the
+                # app was right - Screenshot.app lives in /System/Applications, which
+                # is not in the indexed roots. A blank list reads as "you do not have
+                # it" and the user goes looking for a missing file that is right there.
+                try:
+                    # NOT ONLY WHEN THE LIST IS EMPTY. `screenshot.app` returned nine unrelated
+                    # files that merely contain the word, and the one thing the user asked for -
+                    # an app that is on this machine - was invisible in a list that looked busy.
+                    import os as _os
+                    _cand = query.strip().strip('"')
+                    _p = _os.path.expanduser(_cand)
+                    _exists = _os.path.exists(_p)
+                    if not _exists and "/" not in _cand:
+                        # A bare name: look in the usual places before claiming anything.
+                        for _base in ("/Applications", "/System/Applications",
+                                      "/System/Applications/Utilities",
+                                      _os.path.expanduser("~/Applications")):
+                            if _os.path.exists(_os.path.join(_base, _cand)):
+                                _exists, _p = True, _os.path.join(_base, _cand)
+                                break
+                    if _exists:
+                        _resp["outside_scope"] = _p
+                        _resp["answer_error"] = (
+                            f"It exists at {_p}, but that folder is not one you "
+                            f"chose to search. Add it in Settings and this will find it.")
+                except Exception:
+                    pass
+                self._send(200, _resp)
             elif url.path == "/api/deep-index":
                 # The interface needs the cost before it asks, for the same reason the
                 # command line does: this is the only step that can use more disk than
