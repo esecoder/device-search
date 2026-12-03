@@ -1789,6 +1789,21 @@ class Handler(BaseHTTPRequestHandler):
                 # text backends are ranked and would return the same head every time, so
                 # the interface asks for more by offset only when the query is a filter.
                 meta_offset = max(0, int((q.get("offset") or ["0"])[0]))
+                # A QUERY IS A SENTENCE, NOT A FILE. Pasting 5,000 characters ran the
+                # trigram scan and the LIKE fallback over the whole corpus without
+                # finishing, and because the daemon has no request deadline every later
+                # search queued behind it - which is how "L4 to L7 all fail" happens from
+                # one bad input. Capped at the point of entry, and said, not silently cut.
+                if len(query) > 512:
+                    self._send(200, {
+                        "ok": True, "results": [], "media": [], "took_ms": 0,
+                        "kind": "empty",
+                        "answer_error": f"That is {len(query):,} characters. A search "
+                                        f"query is a phrase; the first 512 are searched.",
+                        "query_truncated": True,
+                    })
+                    return
+                query = query[:512]
                 media_offset = max(0, int((q.get("media_offset") or ["0"])[0]))
                 llm = (q.get("llm") or ["0"])[0] == "1"
                 # `ask` TURNS A LIST INTO AN ANSWER. It costs an API call and uploads snippets
