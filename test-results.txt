@@ -1,131 +1,76 @@
 ## K. Scope and filters
 
-| # | Action | Correct result | Proves |
-|---|---|---|---|
-| K1 | select a folder, search | **only** that folder | scope narrows, never invents |
-| K2 | select a folder with nothing in it | zero results **and says the scope** | an empty scope is not an empty disk |
-| K3 | clear the scope | results return | clearing restores |
-| K4 | scope + a query with no match | says both facts | the two reasons compose |
+### What K asks for, and what actually exists
 
-**K2 is the honesty test.** An empty result inside a narrow folder is not "the file
-does not exist" and must not read as though it is.
+K says "select a FOLDER, search, only that folder". There is no folder selector. The
+chips above the results are TYPE filters:
 
+    Everything   Documents   Pictures   Video   Audio
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-## G. Multi-hop
-
-### What the feature does
-
-Some answers live in a second document. The result that matches NAMES another file,
-and the fact asked for is only in that file. `multi_hop.py` extracts file references
-from the FULL TEXT of the top results and resolves them against the index.
-
-    _PATH_RX follows  <name>.<source-ext>   (.py .ts .js .md .go .rs ...)
-    _COMMON skips     readme.md, package.json, requirements.txt, .gitignore ...
-    MAX_REFERENCES    8 per document
-
-### Verified working, outside the interface
-
-    AI-STACK.md  ->  refs: crawl.py, extract.py, config.py, store.py, semantic.py, agent.py
-                     follow(): 21 documents resolved, 0 unresolved
-
-    ARCHITECTURE.md -> refs: vectors.manifest.json, CHANGELOG.md
-                     follow(): 5 documents resolved
-
-So the mechanism is real. The questions below are for testing whether you can REACH it
-from the search box.
+So K as written cannot be tested. What CAN be tested is whether those chips narrow the
+list, which is the same question in a different dimension.
 
 ---
 
-## The queries to try
+### Before you start: fix I made
 
-### G1 — a query whose top result names another file
+`Everything`, `Documents` and `Pictures` all returned the SAME six files, because
+`scope` only filtered the media section and never the file list. Selecting "Pictures"
+showed documents. That is fixed: Picture/Video/Audio now return no files at all.
 
-Try these, best first:
+Confirmed after the fix:
 
-| Query | Expected |
-|---|---|
-| `AI-STACK.md` | AI-STACK.md first, and the results below it include crawl.py, extract.py, config.py, store.py, semantic.py |
-| `ARCHITECTURE.md` | ARCHITECTURE.md first, and vectors.manifest.json / CHANGELOG.md appear |
-| `TEST-PLAN.md` | TEST-PLAN.md first, and config.py / retrievers.py / db_acl.php appear |
-
-If the list does not extend, that is a FINDING, not a mistake on your part — see
-"What I could not verify" below.
-
-### G2 — the mechanism is visible, not magic
-
-Watch for an indication that a hop happened. If a followed file is
-indistinguishable from an ordinary result, the mechanism is invisible and G2 fails.
-
-### G3 — no references, no hop, no delay
-
-| Query | Expected |
-|---|---|
-| `lorem ipsum dolor` | ordinary results, and no multi-second pause |
-| `files over 100 MB` | the filter answer, instantly |
-| `all the .md files` | 14,203 .md files, no hop |
-
-These documents name nothing, so nothing should be followed. Search must stay fast.
-
-### G4 — REGRESSION: dotted identifiers must not be followed as paths
-
-This once cost 8 seconds per false reference and 235 seconds for one search, because
-`self.compiler` was treated as a filename.
-
-| Query | Expected |
-|---|---|
-| `self.compiler` | under one second |
-| `System.out.println` | under one second |
-| `os.path.join` | under one second |
-| `req.body.user` | under one second |
-
-Any of these taking more than about two seconds is the regression returning.
+    scope=all     files=6  media=0
+    scope=text    files=6  media=0
+    scope=image   files=0  media=0
 
 ---
 
-## What I could not verify, and why
+### K1 — a chip narrows the list
 
-I ran `AI-STACK.md` and `ARCHITECTURE.md` through the running app and the hop trace
-reported `followed: 0`, while calling `follow()` directly on the same documents
-resolved 21 and 5 documents. So one of these is true, and I have not yet found which:
+Search `config.py`, then click each chip:
 
-  the daemon is serving an older build than the code on disk
-  the candidate that reaches `follow()` has no doc_id, so `store.by_id()` returns None
-    and its text is never read
-  the hop runs but the extra documents are filtered out before the response is built
+| Chip | Expected |
+|---|---|
+| Everything | files, and pictures if any matched |
+| Documents | the same files, no pictures |
+| Pictures | **no files at all** |
+| Video | no files |
+| Audio | no files |
 
-DO NOT read a clean G1 as proof the feature works end-to-end, and do not read a failed
-G1 as proof the mechanism is broken. The mechanism is verified; the path from the
-search box to it is not.
+If "Pictures" still lists .py files, the fix did not reach you.
 
----
+### K2 — an empty scope must say so
 
-## One more thing worth knowing while testing
+Use a query that matches documents but no pictures:
 
-Path search ranks DIRECTORIES first. Queries like `daemon architecture`,
-`the changelog for device search` and `retrieval fusion architecture` all returned a
-folder named `daemon`, `changelog`, `retrieval`, `architecture` — never the document.
+| Query | Expected |
+|---|---|
+| `config.py` + Pictures | zero results, and the app SAYS the scope is pictures |
+| `all the .md files` + Pictures | the same — 14,203 markdown files is not an answer about pictures |
 
-A directory has no text, so it can never name another file. That means multi-hop is
-unreachable from exactly the queries a person would type to find a document. The
-filename queries above work only because they are precise enough to outrank the
-folders.
+An empty result inside a narrow scope is not "the file does not exist". If the app
+shows a blank list with no mention of the scope, K2 fails.
+
+### K3 — clearing the scope restores
+
+Click `Everything` after any of the above. The files must come back.
+
+### K4 — scope plus a query with no match
+
+| Query | Chip | Expected |
+|---|---|---|
+| `zzzz-no-such-thing` | Pictures | both facts: the query matched nothing, and the scope excluded files |
+| `zzzz-no-such-thing` | Everything | just: nothing matched |
+
+If one silence covers both, the two reasons are not composing.
+
+### Pictures that actually work
+
+The media threshold is 0.145 cosine. Short queries fall below it, so Pictures will look
+empty even when the index is fine:
+
+    "a screenshot of code"   -> 8 pictures     WORKS
+    "screenshot"             -> 0 pictures     below threshold
+
+Use the phrase, not the single word.

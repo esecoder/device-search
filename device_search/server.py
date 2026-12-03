@@ -669,6 +669,20 @@ class Engine:
 
         cands, trace = agent_search(search_query, self.store, semantic=self.semantic,
                                     use_llm=use_llm, top_k=k, meta_offset=meta_offset)
+
+        # THE SCOPE CHIPS NARROWED THE PICTURES AND LEFT THE FILES ALONE.
+        #
+        # Measured: `all`, `text` and `image` returned the same six files. Selecting
+        # "Pictures" showed documents, which makes the chips decoration - and a filter
+        # that does nothing is worse than no filter, because the user believes the list
+        # they see is the list they asked for.
+        if scope in ("image", "video", "audio"):
+            cands = []
+            trace["scope"] = f"only {'pictures' if scope == 'image' else scope}"
+        elif scope == "text":
+            trace["scope"] = "documents only"
+        else:
+            trace["scope"] = "everything"
         if deep:
             trace["deep"] = {"relaxed_to": search_query if relaxed else query}
 
