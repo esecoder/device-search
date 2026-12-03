@@ -1,3 +1,36 @@
+## K. Scope and filters
+
+| # | Action | Correct result | Proves |
+|---|---|---|---|
+| K1 | select a folder, search | **only** that folder | scope narrows, never invents |
+| K2 | select a folder with nothing in it | zero results **and says the scope** | an empty scope is not an empty disk |
+| K3 | clear the scope | results return | clearing restores |
+| K4 | scope + a query with no match | says both facts | the two reasons compose |
+
+**K2 is the honesty test.** An empty result inside a narrow folder is not "the file
+does not exist" and must not read as though it is.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## G. Multi-hop
 
 ### What the feature does

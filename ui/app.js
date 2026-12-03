@@ -23,6 +23,8 @@ let media = [];
 let mediaTotal = 0;
 // True while a render is appending to an existing list rather than replacing it.
 let growing = false;
+// Set when a NEW search begins; every other re-render keeps the scroll position.
+let resetScroll = false;
 // One setup check per session - the components do not change mid-search.
 let setupChecked = false;
 let answer = null;
@@ -694,6 +696,7 @@ async function run(q) {
 
   results = r.results.map((x) => ({ ...x, group: x.lexical ? "match" : "meaning" }));
   shown = PAGE; // a new query starts at the top of its own results
+  resetScroll = true;
   sel = results.findIndex((x) => x.lexical);
   if (sel < 0) sel = 0;
 
@@ -724,15 +727,15 @@ function render() {
   //
   // The position is read BEFORE the box is emptied, because clearing its children
   // sets scrollTop back to zero: read afterwards, it is always the top.
-  const _y = growing ? box.scrollTop : 0;
-  growing = false;
+  // ONLY A NEW QUERY RESETS THE POSITION. EVERYTHING ELSE PRESERVES IT.
+  //
+  // This read `growing`, set only by the pager - so the coverage fetch, which calls
+  // render() again when its results arrive, saw false and sent the list back to the
+  // top. The pager looked broken and was not: a different re-render undid it.
+  const _y = resetScroll ? 0 : box.scrollTop;
+  resetScroll = false;
   box.textContent = "";
-  // Restored after layout: the rows are appended further down this function, so
-  // setting scrollTop here would apply to an empty box and be clamped to zero.
-  requestAnimationFrame(() => {
-    // A NEW QUERY STARTS AT THE TOP; GROWING THE LIST DOES NOT MOVE.
-    box.scrollTop = _y;
-  });
+  requestAnimationFrame(() => { box.scrollTop = _y; });
   // THE WHOLE BODY RUNS INSIDE A GUARD, AND THIS IS THE POINT OF THE GUARD.
   //
   // A search returned 10 results from the daemon, the request succeeded, and the user saw an
