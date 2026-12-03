@@ -1907,9 +1907,11 @@ class Handler(BaseHTTPRequestHandler):
                     _exists = _os.path.exists(_p)
                     if not _exists and "/" not in _cand:
                         # A bare name: look in the usual places before claiming anything.
-                        for _base in ("/Applications", "/System/Applications",
-                                      "/System/Applications/Utilities",
-                                      _os.path.expanduser("~/Applications")):
+                        # WHERE APPLICATIONS LIVE DIFFERS BY PLATFORM. The first version listed
+                        # only the macOS folders, so this message could never appear on Windows
+                        # or Linux - the feature would be missing without saying so.
+                        from .config import application_roots as _app_roots
+                        for _base in [str(_b) for _b in _app_roots()]:
                             if _os.path.exists(_os.path.join(_base, _cand)):
                                 _exists, _p = True, _os.path.join(_base, _cand)
                                 break

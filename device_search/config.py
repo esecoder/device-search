@@ -77,24 +77,57 @@ class Mode:
     warns: list[str] = field(default_factory=list)
 
 
+def application_roots() -> list[Path]:
+    """Where this operating system keeps applications.
+
+    THE APP SHIPS ON THREE PLATFORMS, AND ONLY ONE OF THEM HAS /Applications.
+
+    Hardcoding the macOS locations was a mistake I made on the machine I develop on:
+    on Windows and Linux those paths simply do not exist, so `.is_dir()` filtered them
+    out silently and application search quietly did not work - not a crash, just a
+    feature that is missing without saying so.
+
+    Nothing here is guessed at: each path is a documented location for that system, and
+    anything absent is dropped.
+    """
+    import platform as _platform
+    system = _platform.system()
+    cands: list[Path] = []
+    if system == "Darwin":
+        cands = [Path("/Applications"), Path("/System/Applications"),
+                 Path("/System/Applications/Utilities"), HOME / "Applications"]
+    elif system == "Windows":
+        for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            base = os.environ.get(var)
+            if base:
+                cands.append(Path(base) / ("Programs" if var == "LOCALAPPDATA" else ""))
+        cands.append(HOME / "AppData" / "Local" / "Programs")
+    else:
+        # Linux and the BSDs: .desktop entries name the applications, and /opt and
+        # ~/.local/bin hold the rest.
+        cands = [Path("/usr/share/applications"), Path("/usr/local/share/applications"),
+                 HOME / ".local" / "share" / "applications", Path("/opt"),
+                 Path("/snap"), Path("/var/lib/flatpak/exports/share/applications")]
+    out, seen = [], set()
+    for c in cands:
+        try:
+            if c.is_dir() and str(c) not in seen:
+                seen.add(str(c))
+                out.append(c)
+        except OSError:
+            pass
+    return out
+
+
 def curated_roots() -> list[Path]:
     """Mode A — the folders most people actually mean by 'my stuff'."""
     candidates = [
         HOME / "Documents", HOME / "Desktop", HOME / "Downloads",
         HOME / "WebstormProjects", HOME / "IdeaProjects", HOME / "Projects",
-        # APPLICATIONS, BECAUSE PEOPLE SEARCH FOR THEM BY NAME.
-        #
-        # Measured: `screenshot.app` returned nothing, and it was not a ranking fault -
-        # Screenshot.app lives in /System/Applications, which no root covered. Every
-        # launcher on this platform finds applications by name; a search tool that does
-        # not is missing the one thing users type most.
-        #
-        # These are a few hundred bundle directories, not a second corpus.
-        Path("/Applications"),
-        Path("/System/Applications"),
-        Path("/System/Applications/Utilities"),
-        HOME / "Applications",
     ]
+    # APPLICATIONS, BECAUSE PEOPLE SEARCH FOR THEM BY NAME. Where they live depends on
+    # the platform, so the list comes from application_roots().
+    candidates += application_roots()
     out, seen = [], set()
     for p in candidates:
         try:
