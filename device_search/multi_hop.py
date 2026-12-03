@@ -146,7 +146,10 @@ def follow(store, candidates, max_hops: int = 1):
 
     for hop in range(max_hops):
         refs: list[str] = []
-        for c in candidates:
+        # ONLY THE TOP FEW: a hop is a promise about the BEST answer. Measured,
+        # this read the full text of all ten candidates and cost 0.52s of a 1.48s
+        # query. Documents below the top three are not what the user will act on.
+        for c in candidates[:3]:
             # The path itself is a reference to the thing already read, so it is
             # excluded; only references to OTHER files matter.
             text = ""
