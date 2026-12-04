@@ -442,7 +442,7 @@ const childrenCache = new Map();
         if ((d.image_indexed ?? 0) < d.images * 0.98) {
           const b = document.createElement("button");
           b.className = "setup-btn";
-          b.textContent = `Make ${d.images.toLocaleString()} pictures searchable`;
+          b.textContent = `Make ${(d.images - (d.image_indexed ?? 0)).toLocaleString()} pictures searchable`;
           b.onclick = async () => {
             b.disabled = true;
             b.textContent = "Starting\u2026";
@@ -461,6 +461,27 @@ const childrenCache = new Map();
           done.textContent = "All pictures are searchable by description.";
           actEl.appendChild(done);
         }
+
+          // AND THE VIDEO/AUDIO JOB, WHICH THIS REWRITE DROPPED. Pictures and
+          // recordings are different work with different costs, and removing one
+          // button while rewriting the other is how a feature disappears silently.
+          if (!d.video_index_built) {
+            const vb = document.createElement("button");
+            vb.className = "setup-btn";
+            vb.textContent = `Index ${d.video.toLocaleString()} videos and ` + `${d.audio.toLocaleString()} recordings`;
+            vb.onclick = async () => {
+              vb.disabled = true;
+              vb.textContent = "Starting\u2026";
+              const s3 = await api("/api/build-media", { method: "POST", body: { kind: "video" } });
+              if (!s3.ok || s3.started === false) {
+                vb.disabled = false;
+                vb.textContent = s3.reason || "Could not start";
+                return;
+              }
+              poll();
+            };
+            actEl.appendChild(vb);
+          }
         if (building.error) {
           const err = document.createElement("div");
           err.className = "setup-sub";
