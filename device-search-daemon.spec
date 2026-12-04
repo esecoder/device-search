@@ -14,7 +14,7 @@ hiddenimports += collect_submodules('pdftext')
 
 
 a = Analysis(
-    ['/var/folders/4b/l1gvzw19249bk8qgnkwgh1cw0000gn/T/ds_entry.RjEiIQT0.py'],
+    ['/var/folders/4b/l1gvzw19249bk8qgnkwgh1cw0000gn/T/ds_entry.xnaQ9O8Q.py'],
     pathex=['/Users/eseudom/WebstormProjects/device-search'],
     binaries=binaries,
     datas=datas,

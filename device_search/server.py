@@ -1249,10 +1249,15 @@ class Engine:
                 "label": "Searching pictures by description",
                 "covered": img_done,
                 "total": img_total,
-                "detail": f"{img_done:,} of {img_total:,} pictures have been described",
-                "why": "The rest can still be found by their filename and by any text "
-                       "recovered from them, but not by describing what is in them.",
-                "action": {"label": "Describe pictures", "panel": "media"},
+                # SAID IN THE USER'S WORDS, NOT OURS. The first version read "1,210 of 12,565
+                # pictures have been described" and its own author could not say what it meant.
+                # "Described" is our word for "turned into a vector"; the user's question is
+                # "can I find it by what is in it", so that is what the line says.
+                "detail": f"{img_done:,} of {img_total:,} pictures can be found by describing "
+                          f"what is in them",
+                "why": f"The other {max(0, img_total - img_done):,} can be found by their name, "
+                       f"but not by what they show.",
+                "action": {"label": "Make the rest searchable", "panel": "media"},
             })
 
         # 3. VIDEO AND AUDIO, which have never been run on this machine

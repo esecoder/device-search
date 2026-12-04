@@ -1206,6 +1206,13 @@ function renderInner() {
       }).catch(() => {});
     }
 
+    // A QUERY THAT NAMES A PICTURE LEADS WITH PICTURES.
+    //
+    // Media was always drawn last, so "a picture of a man in a suit" opened on
+    // filenames and the photographs sat below the fold - on a query whose first
+    // word was "picture". Filename queries still lead with filenames, because
+    // "config.py" is not a request for images.
+    const _mediaStart = box.childNodes.length;
     if (media && media.length) {
     const mh = document.createElement("div");
     mh.className = "group-head";
@@ -1239,6 +1246,13 @@ function renderInner() {
       row.title = m.at ? `${m.path} (at ${m.at})` : m.path;
       row.onclick = () => openPath(m.path);
       box.appendChild(row);
+    }
+
+    // MOVE THEMEDIA NODES, NOT THE FILE ROWS. Everything appended between the
+    // marker and here is the media section; prepending keeps its internal order.
+    if (media && media.length && /\b(picture|photo|image|screenshot|snapshot)\b/i.test(q)) {
+      const nodes = Array.from(box.childNodes).slice(_mediaStart);
+      for (const n of nodes.reverse()) box.insertBefore(n, box.firstChild);
     }
  
     // AND THE REST OF THE PICTURES ARE ONE CLICK AWAY, FETCHED BY THEIR OWN OFFSET.
