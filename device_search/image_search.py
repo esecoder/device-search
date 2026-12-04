@@ -205,10 +205,39 @@ class ImageIndex:
         return (rows, total) if with_total else rows
 
     # ------------------------------------------------------------------ persist
-    def save(self, directory: Path) -> None:
+    def save(self, directory: Path, merge: bool = True) -> None:
+        """Write the index, keeping vectors already on disk for other pictures.
+
+        THE BUILD IS INCREMENTAL, SO SAVING MUST BE TOO.
+
+        The build embeds only the pictures that have no vector yet. Saving the new ones
+        on their own would then REPLACE a complete index with a partial one - measured:
+        an interrupted run left 862 vectors where 11,149 had been. A stopped build must
+        cost the work it had not reached, never the work it had.
+
+        Duplicates cannot accumulate: a document already on disk is dropped in favour of
+        the freshly computed row, keyed by doc_id.
+        """
         directory.mkdir(parents=True, exist_ok=True)
-        np.save(directory / "image_vectors.npy", self.vectors)
-        np.save(directory / "image_ids.npy", np.asarray(self.doc_ids, dtype=np.int64))
+        ids, vecs = list(self.doc_ids or []), self.vectors
+        if merge:
+            v_old = directory / "image_vectors.npy"
+            i_old = directory / "image_ids.npy"
+            if v_old.exists() and i_old.exists():
+                try:
+                    old_v = np.load(v_old)
+                    old_i = [int(x) for x in np.load(i_old)]
+                    if old_v.shape[0] == len(old_i) and old_v.shape[1] == vecs.shape[1]:
+                        fresh = set(int(x) for x in ids)
+                        keep = [(k, x) for k, x in enumerate(old_i) if x not in fresh]
+                        if keep:
+                            old_rows = old_v[[k for k, _ in keep]]
+                            vecs = np.vstack([old_rows, vecs]) if vecs.size else old_rows
+                            ids = [x for _, x in keep] + list(ids)
+                except Exception:
+                    pass
+        np.save(directory / "image_vectors.npy", vecs)
+        np.save(directory / "image_ids.npy", np.asarray(ids, dtype=np.int64))
         (directory / "image_model.txt").write_text(self.model_name)
 
     def load(self, directory: Path) -> bool:

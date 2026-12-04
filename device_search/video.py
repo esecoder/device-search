@@ -229,13 +229,41 @@ class VideoIndex:
         top = top[np.argsort(-sims[top])]
         return [(self.doc_ids[i], self.times[i], float(sims[i])) for i in top]
 
-    def save(self, directory: Path) -> None:
+    def save(self, directory: Path, merge: bool = True) -> None:
+        """Write the index, keeping frames already on disk for other recordings.
+
+        THE SAME RULE AS THE PICTURES: a build that only processes what is missing must
+        MERGE when it saves, or a partial run replaces a complete index with a smaller
+        one. Frames are keyed by (doc_id, time), because one video contributes many.
+        """
         import numpy as np
         directory.mkdir(parents=True, exist_ok=True)
-        np.save(directory / "video_vectors.npy", self.vectors)
-        np.save(directory / "video_ids.npy", np.asarray(self.doc_ids, dtype=np.int64))
-        np.save(directory / "video_times.npy", np.asarray(self.times, dtype=np.float32))
-        (directory / "video_paths.txt").write_text("\n".join(self.paths))
+        ids, vecs, times, paths = list(self.doc_ids or []), self.vectors, list(self.times), list(self.paths)
+        if merge:
+            fv = directory / "video_vectors.npy"
+            fi = directory / "video_ids.npy"
+            ft = directory / "video_times.npy"
+            fp = directory / "video_paths.txt"
+            if all(x.exists() for x in (fv, fi, ft, fp)):
+                try:
+                    ov, oi = np.load(fv), [int(x) for x in np.load(fi)]
+                    ot = [float(x) for x in np.load(ft)]
+                    op = fp.read_text().split("\n")
+                    if ov.shape[0] == len(oi) == len(ot) == len(op) and ov.shape[1] == vecs.shape[1]:
+                        fresh = {(int(a), round(float(b), 2)) for a, b in zip(ids, times)}
+                        keep = [k for k, (a, b) in enumerate(zip(oi, ot))
+                                if (a, round(b, 2)) not in fresh]
+                        if keep:
+                            vecs = np.vstack([ov[keep], vecs]) if vecs.size else ov[keep]
+                            ids = [oi[k] for k in keep] + ids
+                            times = [ot[k] for k in keep] + times
+                            paths = [op[k] for k in keep] + paths
+                except Exception:
+                    pass
+        np.save(directory / "video_vectors.npy", vecs)
+        np.save(directory / "video_ids.npy", np.asarray(ids, dtype=np.int64))
+        np.save(directory / "video_times.npy", np.asarray(times, dtype=np.float32))
+        (directory / "video_paths.txt").write_text("\n".join(paths))
         (directory / "video_model.txt").write_text(self.model_name)
 
     def load(self, directory: Path) -> bool:

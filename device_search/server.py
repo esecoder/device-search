@@ -2181,7 +2181,6 @@ class Handler(BaseHTTPRequestHandler):
                             "SELECT id, path FROM documents WHERE COALESCE(is_dir,0)=0")]
                         items = [(i, p) for i, p in rows
                                  if Path(p).suffix.lower() in IMG and int(i) not in done_ids]
-                        items = [(i, p) for i, p in rows if Path(p).suffix.lower() in IMG]
                         # Progress goes into the SAME status file the crawl uses,
                         # so the existing banner shows it without the interface
                         # needing a second progress mechanism.
