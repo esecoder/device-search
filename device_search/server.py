@@ -2004,9 +2004,6 @@ class Handler(BaseHTTPRequestHandler):
                 counts = counts_cached(ENGINE.store)
                 n_audio, _ = total_for(counts, AUDIO_EXTS)
                 n_video, video_bytes = total_for(counts, VIDEO_EXTS)
-                IMG = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
-                n_img, _ = total_for(counts, IMG)
-                # ~0.19 MB per second of video, MEASURED on this corpus: 2.80 GB
                 # across 131 recordings that produced 1,458 frames at one per 10s.
                 #
                 # The first constant was 3 MB/s, guessed from "screen recording" -
@@ -2167,9 +2164,22 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if kind == "images":
                         from .image_search import ImageIndex
-                        IMG = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+                        # ONLY THE PICTURES THAT DO NOT HAVE A VECTOR YET. The first version
+                        # selected every image and embedded all of them again, so a button reading
+                        # "Add 1,416 pictures" spent forty minutes redoing 12,565.
+                        from .config import MEDIA_EXTS as _MEDIA
+                        IMG = {e for e in _MEDIA if e not in (".pdf", ".mp3", ".mp4", ".mov", ".wav")}
+                        done_ids = set()
+                        try:
+                            _prev = ImageIndex()
+                            if _prev.load(INDEX_DIR / "images"):
+                                done_ids = set(int(i) for i in _prev.doc_ids)
+                        except Exception:
+                            pass
                         rows = [(i, p) for i, p in ENGINE.store.conn.execute(
                             "SELECT id, path FROM documents WHERE COALESCE(is_dir,0)=0")]
+                        items = [(i, p) for i, p in rows
+                                 if Path(p).suffix.lower() in IMG and int(i) not in done_ids]
                         items = [(i, p) for i, p in rows if Path(p).suffix.lower() in IMG]
                         # Progress goes into the SAME status file the crawl uses,
                         # so the existing banner shows it without the interface
