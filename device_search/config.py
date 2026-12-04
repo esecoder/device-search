@@ -235,6 +235,13 @@ def transcribe_enabled() -> bool:
 MEDIA_EXTS = {
     ".pdf",
     ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif",
+
+    # FORMATS A PHONE ACTUALLY PRODUCES. HEIC is what every iPhone shoots by
+    # default, and leaving it out meant a folder of photographs was invisible to
+    # picture search - measured: 8 HEIC files in one folder, 0 indexed. SVG and ICO
+    # are vectors and icons; they have no photograph to compare, but they are still
+    # pictures a name search should reach, and .svg is text underneath.
+    ".heic", ".heif", ".svg", ".ico",
 }
 SKIP_EXTS = {
     # Images we have no OCR path for, and everything genuinely without text.
