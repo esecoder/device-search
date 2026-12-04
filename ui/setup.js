@@ -368,6 +368,8 @@ const childrenCache = new Map();
     host.appendChild(box2);
   }
 
+
+
   // ---- folder tree with live cost ------------------------------------------
   //
   // Every folder shows what it would cost before anything is committed: how many
@@ -493,10 +495,6 @@ const childrenCache = new Map();
     const oldClose = close;
     close = () => { if (timer) clearInterval(timer); oldClose(); };
   }
-    // THE FOLDERS UI BELOW IS NOT GUARDED BY A STEP, so returning here is what
-    // keeps it off the media tab. Without it the panel drew the folder list
-    // underneath the picture controls.
-    return;
 
   // The code-fragment index is the one optional piece that can use more disk than the
     // documents it indexes, so it is never started without the cost being shown and the
@@ -578,6 +576,13 @@ const childrenCache = new Map();
     // rows instead.
     // DRAWN FROM STATE on every render, so a message set before a render is still there after it.
     paintNote();
+
+  // THE FOLDER UI IS THE DEFAULT STEP, SO IT NEEDS A GUARD.
+  //
+  // Every other step ends with a return; this one did not, so the folder picker was
+  // drawn underneath the media and code panels - which is what put the folder list
+  // inside the pictures tab.
+  if (step !== "folders") return;
 
     // ONE LIST, BUILT FROM THE UNION OF EVERY SOURCE.
     //
