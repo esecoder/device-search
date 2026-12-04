@@ -661,7 +661,19 @@ class Engine:
         # nothing related to 0.17 for a real match: `a red car` 0.066, `a screenshot
         # of code` 0.173, `config.py` 0.157 - the last is high because the indexed
         # images are themselves screenshots of code. 0.145 keeps the real matches.
-        MIN_SCORE = 0.145
+        # 0.105, NOT 0.145.
+        #
+        # The old floor was measured on queries whose answers the corpus is full of:
+        # "a screenshot of code" scores 0.17 because the index IS screenshots of code.
+        # Every other category scores lower - "a person" returns 11.jpg, IMG_6579.JPG,
+        # IMG_6580.JPG at 0.119, and all three are photographs of people. The floor
+        # excluded the right answers.
+        #
+        # 0.105 keeps "a red car" out (0.066 - there are no cars here) while admitting
+        # people and charts. The margin is thinner than I would like, and a category
+        # that turns out to be noise can be raised again - but returning nothing while
+        # the answer is in the index is the worse failure of the two.
+        MIN_SCORE = 0.105
 
         out = []
         # NOT HERE. The startup preload owns this, because constructing an

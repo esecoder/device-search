@@ -133,3 +133,58 @@ Two things are true of this build, so read the result carefully:
 
 Note: the restarted daemon takes 20-30 seconds to warm up and answers 503 while it
 does. A "still starting" message during that window is correct, not a failure.
+
+---
+
+## H. Images — describe a picture
+
+### What H tests
+
+Whether SigLIP can match a SENTENCE against what a photograph shows. The text model in
+use elsewhere (bge-small) has never seen a pixel, so this is a different model and a
+different claim.
+
+### The queries, and what they now return
+
+| Query | Media | Top result |
+|---|---|---|
+| a screenshot of code | 8 | get_llm.png |
+| a chart or graph | 8 | Screenshot 2026-09-08 at 1.18.39 PM.png |
+| a person | 8 | 11.jpg |
+| a red car | 0 | (nothing) |
+| an image containing the word invoice | 8 | inv (1).docx_Picture 3.png |
+
+`a red car` returning nothing is CORRECT: the index scores 0.066 for it, which is the
+"nothing related" range. You have no car photographs.
+
+### A threshold that was excluding the right answers
+
+Media results only surfaced above a cosine of 0.145. That number was measured on
+`a screenshot of code`, which scores 0.17 because this corpus IS largely screenshots of
+code. Every other category scores lower:
+
+    a screenshot of code   0.173
+    invoice                0.172
+    a chart or graph       0.130
+    a person               0.119   -> 11.jpg, IMG_6579.JPG, IMG_6580.JPG
+    a red car              0.066
+
+The floor was set above three of those, so "a person" returned nothing while three
+photographs of people sat in the index. It is 0.105 now: people and charts appear, cars
+still do not.
+
+### H5 — OCR and vision are different claims
+
+`an image containing the word invoice` returns images, but they arrive through SigLIP
+matching the DESCRIPTION, not through reading text inside the picture. Those are not
+the same evidence.
+
+Check this directly:
+
+    search:  invoice
+    look at the rows tagged `ocr`     <- text was read from the image
+    versus rows tagged `semantic` / `media`   <- the picture looks like the query
+
+If every result is a description match and none is tagged `ocr`, H5 is not passing - it
+is H1 wearing a different query. The application does OCR text at index time, so an
+invoice screenshot that contains the word should appear with the OCR tag.
