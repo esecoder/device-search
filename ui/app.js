@@ -1212,6 +1212,11 @@ function renderInner() {
     // filenames and the photographs sat below the fold - on a query whose first
     // word was "picture". Filename queries still lead with filenames, because
     // "config.py" is not a request for images.
+    // `render()` TAKES NO ARGUMENTS. The first version tested `q`, which is the
+    // parameter of run(), not render() - so it was undefined, the regex never
+    // matched, and the media section stayed at the bottom for every query. The
+    // check looked implemented and could not fire.
+    const _queryText = ($("q") && $("q").value || "").trim();
     const _mediaStart = box.childNodes.length;
     if (media && media.length) {
     const mh = document.createElement("div");
@@ -1250,7 +1255,7 @@ function renderInner() {
 
     // MOVE THEMEDIA NODES, NOT THE FILE ROWS. Everything appended between the
     // marker and here is the media section; prepending keeps its internal order.
-    if (media && media.length && /\b(picture|photo|image|screenshot|snapshot)\b/i.test(q)) {
+    if (media && media.length && /\b(picture|photo|image|screenshot|snapshot)\b/i.test(_queryText)) {
       const nodes = Array.from(box.childNodes).slice(_mediaStart);
       for (const n of nodes.reverse()) box.insertBefore(n, box.firstChild);
     }
