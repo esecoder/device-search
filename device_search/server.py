@@ -2002,6 +2002,7 @@ class Handler(BaseHTTPRequestHandler):
                 # is derived from size rather than measured, and labelled as an
                 # estimate - which is what it always was.
                 counts = counts_cached(ENGINE.store)
+                n_img, _ = total_for(counts_by_ext(ENGINE.store), IMAGE_EXTS)
                 n_audio, _ = total_for(counts, AUDIO_EXTS)
                 n_video, video_bytes = total_for(counts, VIDEO_EXTS)
                 # across 131 recordings that produced 1,458 frames at one per 10s.
