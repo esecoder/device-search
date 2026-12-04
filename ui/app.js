@@ -1061,6 +1061,10 @@ function renderInner() {
   // window, which is a WORSE way of hiding them than a cutoff, because it looks like a hang.
   const _page = results.slice(0, shown);
 
+  // WHERE THE FILE LIST STARTS. Media is inserted HERE, not at the top of the
+  // box: above the file rows, below the answer and the coverage line.
+  const _listAnchor = document.createComment("list");
+  box.appendChild(_listAnchor);
   let lastGroup = null;
   for (let i = 0; i < _page.length; i++) {
     const r = _page[i];
@@ -1257,7 +1261,7 @@ function renderInner() {
     // marker and here is the media section; prepending keeps its internal order.
     if (media && media.length && /\b(picture|photo|image|screenshot|snapshot)\b/i.test(_queryText)) {
       const nodes = Array.from(box.childNodes).slice(_mediaStart);
-      for (const n of nodes.reverse()) box.insertBefore(n, box.firstChild);
+      for (const n of nodes.reverse()) box.insertBefore(n, _listAnchor);
     }
  
     // AND THE REST OF THE PICTURES ARE ONE CLICK AWAY, FETCHED BY THEIR OWN OFFSET.
@@ -1289,6 +1293,11 @@ function renderInner() {
         }
       };
       box.appendChild(moreMedia);
+
+  // AND THE PAGER MOVES WITH THEM. It was appended after this block, so
+  // "Show more pictures" stayed at the bottom of the page while the pictures
+  // it belonged to were at the top.
+  if (moreMedia.parentNode === box) box.insertBefore(moreMedia, _listAnchor);
     }
   }
 }
