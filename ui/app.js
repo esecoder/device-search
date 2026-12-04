@@ -703,7 +703,11 @@ async function run(q) {
   const parts = [`${r.took_ms}ms`, `routed as ${r.kind}`];
   if (r.broadened) parts.push("broadened after an empty first pass");
   if (r.llm && r.llm.blocked) parts.push(`${r.llm.blocked} snippet(s) blocked by the secret interlock`);
-  if ($("busy-overlay")) $("busy-overlay").classList.remove("on");
+  // THE SPINNER STAYS UNTIL THE ROWS ARE ON SCREEN.
+  // It used to be cleared here and render() ran eight lines later, so the overlay
+  // disappeared, the window sat unchanged while the DOM was rebuilt, and only then
+  // did results appear. The gap is render's own time, and it is invisible work the
+  // spinner exists to cover.
   setStatus("", parts.join(" · "));
   // SHOWN ONLY WHEN THERE IS SOMETHING TO RE-RANK, AND BESIDE WHAT IT ACTS ON.
   //
@@ -714,6 +718,7 @@ async function run(q) {
   // trace says how they were found, this says how to order them better.
   if ($("rerank")) $("rerank").style.display = results.length ? "" : "none";
   render();
+  if ($("busy-overlay")) $("busy-overlay").classList.remove("on");
   $("q").focus();
 }
 
