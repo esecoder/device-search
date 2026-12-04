@@ -240,100 +240,132 @@ wrong place.** A suspiciously round number is usually the tell.
 
 ---
 
-# Target structure (planned, not applied)
+---
+
+# Target architecture (planned, not applied)
 
 **Status: not started. Apply after launch.**
 
-The codebase is 15,581 lines, and four files hold half of it:
+## 11. The architecture: ports and adapters, with a layered core
 
-    2,688  device_search/server.py    HTTP + engine + storage + media + LLM + setup
-    1,504  device_search/store.py     SQL + FTS + trigram + path index
-    1,497  ui/app.js                  search + render + media + keyboard + answers
-    1,290  ui/setup.js                five settings tabs
+**Hexagonal architecture (ports and adapters), with strict layering inside the hexagon.**
 
-Moving those into nicer folders would relocate the tangle, not untangle it. The useful
-change is to split by RESPONSIBILITY, so that every file answers one question: where
-does a request come in, what does it mean, or where is it stored.
+Why this one and not "just use MVC": this application has **three delivery mechanisms**
+— a desktop window, a CLI, and an HTTP daemon — serving **one core**. In MVC the model
+drifts toward the view; here the view is Tauri, the controller is HTTP, and both must be
+replaceable without touching search. Hexagonal is the pattern whose entire purpose is
+that separation.
 
-## The rule
+    ┌──────────────────────────── adapters (can be swapped) ────────────────────────────┐
+    │  desktop shell (Rust)     HTTP daemon (Python)     CLI (Python)                   │
+    └───────────────────────────────────┬──────────────────────────────────────────────┘
+                                        │  ports: the interfaces the core publishes
+    ┌───────────────────────────────────▼──────────────────────────────────────────────┐
+    │  application services: ask a question, run an index job, change settings          │
+    ├───────────────────────────────────────────────────────────────────────────────────┤
+    │  domain: query planning, retrieval, fusion, filtering, ranking                    │
+    ├───────────────────────────────────────────────────────────────────────────────────┤
+    │  infrastructure: SQLite, ONNX models, the filesystem                              │
+    └───────────────────────────────────────────────────────────────────────────────────┘
 
-**One direction only:**
+**The dependency rule, and it is testable:** `domain` imports nothing from `adapters`
+and nothing from `http`. If a domain file imports `http.server`, the shape is wrong.
 
-    routes  ->  services  ->  core  ->  store
+## 12. The design patterns, and where each is already being used unnamed
 
-A route never touches SQL. A store never knows HTTP exists. Anything that breaks this is
-a bug in the shape, not a style preference.
+Most of these are in the code today without a name. Naming them is what makes the
+structure teachable.
 
-## Layout
+| Pattern | Where | What it buys |
+|---|---|---|
+| **Ports & Adapters** | whole app | three front ends, one core |
+| **Repository** | `Store` wraps all SQL | domain never sees a query string |
+| **Strategy** | the five retrieval backends: `exact`, `keyword`, `semantic`, `path`, `meta` | adding a sixth backend needs no change to fusion |
+| **Pipeline / Chain** | query → classify → parse filters → run backends → fuse → rerank → answer | each stage is separately testable |
+| **Facade** | `Engine` | one object for the daemon, the CLI and the tests |
+| **Observer** | index progress in `index.status.json` | the UI polls; the writer never knows it exists |
+| **Command** | `cli/commands/*.py` | one file per command, no argument-parsing soup |
+| **Value Object** | `Candidate`, `FileDoc`, `Filter` | no passing six loose tuples (the `(doc_id, path, score)` bug came from exactly that) |
 
-    device_search/
-      config.py                  paths, extension sets, limits
-      api/                       HTTP ONLY: parse, authorise, call, respond
-        server.py                bootstrap, token, threading
-        routes/
-          search.py  media.py  storage.py  setup.py  llm.py  index.py
-      core/                      the domain; importing api/ is forbidden
-        engine.py                orchestration
-        store.py                 SQLite: documents, FTS, trigram, path index
-        search/
-          agent.py               routing and fusion
-          fusion.py              RRF
-          metadata.py            size, date, extension filters
-          multi_hop.py           reference following
-          rerank.py              cross-encoder
-        media/
-          images.py  video.py  audio.py
-        vectors.py  semantic.py  codegraph.py
-      services/                  things that are not the search domain
-        llm.py  setup.py  secrets.py  runtime.py
-      cli/
+⚠️ **The last one is not cosmetic.** Three separate faults this cycle came from tuples
+that meant different things at different arities. A named type makes that impossible.
+
+## 13. File structure: three runtimes, three roots, mirrored names
+
+The three languages are **separate runtimes** and cannot literally share a directory
+tree. What they *can* do is **mirror each other's vocabulary**, so the same concept sits
+at the same path in each.
+
+    apps/                        the three things a user can run
+      desktop/
+        shell/                   RUST — window, tray, daemon supervision
+          main.rs  window.rs  daemon.rs  tray.rs  commands.rs
+        ui/                      JS — what is drawn
+          app.js                 bootstrap only
+          search/                run.js  render.js  media.js  keyboard.js
+          setup/                 index.js  folders.js  ai.js  code.js
+                                 media.js  storage.js
+      daemon/                    PYTHON — the HTTP surface, and nothing else
+        routes/                  search.py  media.py  storage.py  setup.py
+                                 llm.py  index.py
+        auth.py                  token, localhost-only, reissue on restart
+      cli/                       PYTHON — one file per command
         main.py
         commands/                index.py  ask.py  deep_index.py  setup_model.py
 
-    ui/
-      app.js                     bootstrap only
-      search/                    run.js  render.js  media.js  keyboard.js
-      setup/                     index.js  folders.js  ai.js  code.js  media.js
-                                 storage.js
+    packages/                    the library the three apps share
+      core/
+        domain/                  search/   agent.py  fusion.py  metadata.py
+                                 multi_hop.py  rerank.py
+                                 media/    images.py  video.py  audio.py
+                                 vectors.py  semantic.py  codegraph.py
+        ports/                   the interfaces the domain depends on
+                                 store.py  progress.py  models.py
+        adapters/                sqlite_store.py  onnx_models.py  filesystem.py
+        models.py                Candidate, FileDoc, Filter — the value objects
+      services/                  llm.py  setup.py  secrets.py  runtime.py
 
-    src-tauri/src/
-      main.rs  window.rs  daemon.rs  tray.rs  commands.rs
+    bin/                         build and release scripts
+    test/                        mirrors packages/ and apps/
 
-## Why this shape
+## 14. The rule that makes it findable
 
-Each folder answers a question a maintainer actually asks:
+**A person should locate anything by asking one question, not by grepping.**
 
-- "where does a request come in"        -> `api/routes/`
-- "what does this feature do"           -> `core/search/`, `core/media/`
-- "where is it stored"                  -> `core/store.py`
-- "where is the settings tab code"      -> `ui/setup/<tab>.js`
+    "where does a request come in?"        apps/daemon/routes/
+    "what does the window do?"             apps/desktop/shell/
+    "what is drawn?"                       apps/desktop/ui/
+    "what does a search do?"               packages/core/domain/search/
+    "where is it stored?"                  packages/core/adapters/sqlite_store.py
+    "where do I change a setting?"         apps/daemon/routes/setup.py + ui/setup/
+    "where is the model called?"           packages/services/llm.py
 
-## Migration order, and why it is this order
+**Mirroring across languages:** the same concept has the same name in each tree —
+`media` appears as `ui/setup/media.js`, `daemon/routes/media.py`, and
+`core/domain/media/`. Learning one name teaches you all three.
 
-Each stage ends with a passing build and its own commit, so any stage can be reverted
-without touching the others. **Do them in this order; the risk is lowest first.**
+## 15. Migration order
 
-1. **`main.rs` -> four files.** 631 lines, one language, no runtime coupling. Proves
-   the process before touching anything that searches.
+Each stage ends with `npm test` passing and its own commit, so any stage reverts alone.
+**Lowest risk first.**
 
-2. **`ui/setup.js` -> one file per tab.** Five tabs share one `render()`; splitting by
-   tab removes the class of bug that has repeatedly hit this panel — a media edit
-   accidentally changing the folder step.
+1. **`src-tauri/src/main.rs` -> five files.** One language, no runtime coupling. It
+   proves the process before anything that searches is touched.
+2. **`ui/setup.js` -> one file per tab.** Five tabs share one `render()` today; splitting
+   by tab removes the bug class that has hit this panel five times — a media edit
+   silently changing the folder step.
+3. **`server.py` -> `apps/daemon/routes/`.** Move only the routes first, leaving `Engine`
+   where it is, so the diff is mechanical and reviewable.
+4. **`ui/app.js` -> `search/`.** Do it after step 2, which establishes how a plain script
+   becomes a module here.
+5. **`packages/core/` split into domain / ports / adapters.** Pure renames at the end,
+   once the import boundaries are already enforced.
 
-3. **`server.py` -> routes + services.** The biggest win and the biggest risk. Start by
-   moving only the routes, leaving the Engine where it is, so the diff is mechanical.
+## 16. What must survive the move
 
-4. **`app.js` -> search/render/media/keyboard.** Do this after the setup split, because
-   both are plain scripts today and the first one establishes the module pattern.
-
-5. **Move the Python core into `core/`.** Pure renames at the end, once the boundaries
-   above are already enforced by imports.
-
-## What must not be lost
-
-- **The tests are the safety net.** `npm test` runs the jsdom suite, the Python syntax
-  checks and the e2e harness. Every stage must pass it before committing.
-- **`bin/check-assets.js` verifies the UI is actually embedded.** Keep it, and keep it
-  failing the build rather than warning.
-- **Comments that record WHY carry the most value in this codebase.** They move with the
-  code they explain; they are not deleted to make a file shorter.
+- **`npm test` is the net.** jsdom suite, Python syntax checks, and the e2e harness.
+  Every stage passes it before committing.
+- **`bin/check-assets.js` verifies the UI is actually embedded** in the binary. Keep it
+  failing the build rather than warning — the alternative is what happened this cycle.
+- **The comments that record *why* are the most valuable thing here.** They move with
+  the code they explain and are not deleted to make a file shorter.
