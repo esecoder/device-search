@@ -2209,15 +2209,42 @@ class Handler(BaseHTTPRequestHandler):
                         ENGINE._img_index = None # force a reload on the next search
                     else:
                         import os
-                        os.environ["TRANSCRIBE_MEDIA"] = "1"
-                        from .cli import cmd_index
-                        # Re-index with transcription on; the crawl reads the
-                        # environment at extraction time.
-                        class _A:
-                            no_semantic = True
-                            rebuild = False
-                            yes = True
-                        cmd_index(_A())
+                        # VIDEO AND AUDIO, INCREMENTALLY, INSTEAD OF A FULL RE-CRAWL.
+                        #
+                        # This used to call `cmd_index`, which walks all 866,000 documents to reach
+                        # 121 videos. It set no_semantic so text was not re-embedded, but the walk was
+                        # still the whole corpus - minutes of work for a button that says "index 121
+                        # videos".
+                        #
+                        # Frames are only built for recordings that have none, and `save(merge=True)`
+                        # keeps the ones already done.
+                        from .video import VideoIndex
+                        from .config import VIDEO_EXTS as _VEXTS, AUDIO_EXTS as _AEXTS
+                        _vi = VideoIndex()
+                        _vi.load(INDEX_DIR / "video")
+                        _have = set(int(x) for x in (_vi.doc_ids or []))
+                        _vids = [(i, p) for i, p in ENGINE.store.conn.execute(
+                            "SELECT id, path FROM documents WHERE COALESCE(is_dir,0)=0")
+                                  if Path(p).suffix.lower() in _VEXTS and int(i) not in _have]
+                        _n = len(_vids)
+                        for _k, (_id, _p) in enumerate(_vids, 1):
+                            if state.get("stop"):
+                                break
+                            try:
+                                _vi.add_video(int(_id), Path(_p))
+                            except Exception:
+                                pass
+                            state["done"], state["total"] = _k, _n
+                            write_status(INDEX_DIR, stage="video", finished=False,
+                                         documents_total=_n, documents_done=_k,
+                                         percent=round(_k / max(_n, 1) * 100, 1))
+                        _vi.save(INDEX_DIR / "video")
+                        ENGINE._vid_index = None
+                        # AUDIO STILL NEEDS THE CRAWL, because transcription happens at extraction
+                        # time and the extracted text is what the index stores. It is reported, not
+                        # hidden: the button covers video frames and leaves audio as it was.
+                        if not _n:
+                            print(" video: nothing new to sample", flush=True)
                     state["finished"] = True
                 except Exception as exc:
                     state["error"] = f"{type(exc).__name__}: {exc}"

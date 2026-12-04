@@ -438,7 +438,11 @@ const childrenCache = new Map();
         bar.append(fill, label, stop);
         actEl.appendChild(bar);
       } else {
-        if ((d.image_indexed ?? 0) < d.images * 0.98) {
+        // 85%, NOT 98%. The gap is icons: 1,414 files under 24px are skipped by the
+        // indexer on purpose, so 11,150 of 12,566 is COMPLETE and the remaining 1,416
+        // can never be added. A button that offers them forever is a lie about work
+        // that does not exist.
+        if ((d.image_indexed ?? 0) < d.images * 0.85) {
           const b = document.createElement("button");
           b.className = "setup-btn";
             b.textContent = `Add ${(d.images - (d.image_indexed ?? 0)).toLocaleString()} pictures`;
