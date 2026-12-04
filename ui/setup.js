@@ -381,118 +381,122 @@ const childrenCache = new Map();
   // Pictures, video and audio. Each is a separate index with its own cost,
   // because they fail in different ways and take wildly different times:
   // images are seconds, transcription is minutes.
-    // Pictures, video and audio. Each is a separate index with its own cost,
-    // because they fail in different ways and take wildly different times.
-    //
-    // This panel describes a JOB, so it has states: idle, running with a percentage,
-    // finished, or failed. The first version had none of that - it set the button to
-    // "Running in the background" and stopped. The job then ran with no progress, no
-    // way to stop it, and a button that stayed clickable, which invites starting the
-    // same work twice.
-    if (step === "media") {
-      const box = document.createElement("div");
-      box.className = "media-step";
-      box.innerHTML = "<p>Find a picture or a video by describing it, and search "
-                    + "what was said in a recording.</p>"
-                    + "<p class='setup-sub'>Optional. Text search works without any of it.</p>"
-                    + "<div id='media-cost' class='setup-sub'>Checking\u2026</div>"
-                    + "<div id='media-actions'></div>";
-      host.appendChild(box);
+  // Pictures, video and audio. Each is a separate index with its own cost,
+  // because they fail in different ways and take wildly different times.
+  //
+  // This panel describes a JOB, so it has states: idle, running with a percentage,
+  // finished, or failed. The first version had none of that - it set the button to
+  // "Running in the background" and stopped. The job then ran with no progress, no
+  // way to stop it, and a button that stayed clickable, which invites starting the
+  // same work twice.
+  if (step === "media") {
+    const box = document.createElement("div");
+    box.className = "media-step";
+    box.innerHTML = "<p>Find a picture or a video by describing it, and search "
+                  + "what was said in a recording.</p>"
+                  + "<p class='setup-sub'>Optional. Text search works without any of it.</p>"
+                  + "<div id='media-cost' class='setup-sub'>Checking\u2026</div>"
+                  + "<div id='media-actions'></div>";
+    host.appendChild(box);
 
-      const costEl = box.querySelector("#media-cost");
-      const actEl = box.querySelector("#media-actions");
-      let timer = null;
+    const costEl = box.querySelector("#media-cost");
+    const actEl = box.querySelector("#media-actions");
+    let timer = null;
 
-      const gb = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`;
+    const gb = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`;
 
-      async function paint() {
-        const r = await api("/api/media");
-        if (!r.ok) { costEl.textContent = r.error || "Could not read the state."; return; }
-        const d = r;
-        const building = d.building || {};
-        const running = !!building.running;
-        const pct = building.total ? Math.round((building.done || 0) / building.total * 100) : 0;
+    async function paint() {
+      const r = await api("/api/media");
+      if (!r.ok) { costEl.textContent = r.error || "Could not read the state."; return; }
+      const d = r;
+      const building = d.building || {};
+      const running = !!building.running;
+      const pct = building.total ? Math.round((building.done || 0) / building.total * 100) : 0;
 
-        // THE COUNTS SAY WHAT IS COVERED, NOT WHAT EXISTS.
-        costEl.innerHTML =
-          `Pictures: <b>${(d.image_indexed ?? 0).toLocaleString()}</b> of `
-          + `${d.images.toLocaleString()} searchable by description`;
+      // THE COUNTS SAY WHAT IS COVERED, NOT WHAT EXISTS.
+      costEl.innerHTML =
+        `Pictures: <b>${(d.image_indexed ?? 0).toLocaleString()}</b> of `
+        + `${d.images.toLocaleString()} searchable by description`;
 
-        actEl.textContent = "";
-        if (running) {
-          const bar = document.createElement("div");
-          bar.className = "setup-progress";
-          const fill = document.createElement("div");
-          fill.className = "setup-progress-fill";
-          fill.style.width = `${pct}%`;
-          const label = document.createElement("span");
-          label.className = "setup-progress-label";
-          label.textContent = `${pct}% \u00b7 ${(building.done || 0).toLocaleString()}`
-                            + ` of ${(building.total || 0).toLocaleString()}`
-                            + (building.kind ? ` \u00b7 ${building.kind}` : "");
-          const stop = document.createElement("button");
-          stop.className = "setup-cancel";
-          stop.textContent = "Stop";
-          stop.onclick = async () => { await api("/api/media/stop", { method: "POST", body: {} }); paint(); };
-          bar.append(fill, label, stop);
-          actEl.appendChild(bar);
+      actEl.textContent = "";
+      if (running) {
+        const bar = document.createElement("div");
+        bar.className = "setup-progress";
+        const fill = document.createElement("div");
+        fill.className = "setup-progress-fill";
+        fill.style.width = `${pct}%`;
+        const label = document.createElement("span");
+        label.className = "setup-progress-label";
+        label.textContent = `${pct}% \u00b7 ${(building.done || 0).toLocaleString()}`
+                          + ` of ${(building.total || 0).toLocaleString()}`
+                          + (building.kind ? ` \u00b7 ${building.kind}` : "");
+        const stop = document.createElement("button");
+        stop.className = "setup-cancel";
+        stop.textContent = "Stop";
+        stop.onclick = async () => { await api("/api/media/stop", { method: "POST", body: {} }); paint(); };
+        bar.append(fill, label, stop);
+        actEl.appendChild(bar);
+      } else {
+        if ((d.image_indexed ?? 0) < d.images * 0.98) {
+          const b = document.createElement("button");
+          b.className = "setup-btn";
+          b.textContent = `Make ${d.images.toLocaleString()} pictures searchable`;
+          b.onclick = async () => {
+            b.disabled = true;
+            b.textContent = "Starting\u2026";
+            const s2 = await api("/api/build-media", { method: "POST", body: { kind: "images" } });
+            if (!s2.ok || s2.started === false) {
+              b.disabled = false;
+              b.textContent = s2.reason || "Could not start";
+              return;
+            }
+            poll();
+          };
+          actEl.appendChild(b);
         } else {
-          if ((d.image_indexed ?? 0) < d.images * 0.98) {
-            const b = document.createElement("button");
-            b.className = "setup-btn";
-            b.textContent = `Make ${d.images.toLocaleString()} pictures searchable`;
-            b.onclick = async () => {
-              b.disabled = true;
-              b.textContent = "Starting\u2026";
-              const s2 = await api("/api/build-media", { method: "POST", body: { kind: "images" } });
-              if (!s2.ok || s2.started === false) {
-                b.disabled = false;
-                b.textContent = s2.reason || "Could not start";
-                return;
-              }
-              poll();
-            };
-            actEl.appendChild(b);
-          } else {
-            const done = document.createElement("div");
-            done.className = "setup-sub";
-            done.textContent = "All pictures are searchable by description.";
-            actEl.appendChild(done);
-          }
-          if (building.error) {
-            const err = document.createElement("div");
-            err.className = "setup-sub";
-            err.textContent = `Last run failed: ${building.error}`;
-            actEl.appendChild(err);
-          }
-          if (building.finished && building.total) {
-            const fin = document.createElement("div");
-            fin.className = "setup-sub";
-            fin.textContent = `Last run indexed ${(building.done || 0).toLocaleString()} pictures.`;
-            actEl.appendChild(fin);
-          }
+          const done = document.createElement("div");
+          done.className = "setup-sub";
+          done.textContent = "All pictures are searchable by description.";
+          actEl.appendChild(done);
+        }
+        if (building.error) {
+          const err = document.createElement("div");
+          err.className = "setup-sub";
+          err.textContent = `Last run failed: ${building.error}`;
+          actEl.appendChild(err);
+        }
+        if (building.finished && building.total) {
+          const fin = document.createElement("div");
+          fin.className = "setup-sub";
+          fin.textContent = `Last run indexed ${(building.done || 0).toLocaleString()} pictures.`;
+          actEl.appendChild(fin);
         }
       }
-
-      function poll() {
-        if (timer) clearInterval(timer);
-        timer = setInterval(async () => {
-          const r = await api("/api/media");
-          const running = r.ok && r.building && r.building.running;
-          paint();
-          if (!running) { clearInterval(timer); timer = null; }
-        }, 1500);
-      }
-
-      paint().then(() => {
-        api("/api/media").then((r) => {
-          if (r.ok && r.building && r.building.running) poll();
-        });
-      });
-      // Leaving the panel stops the timers; the job itself continues.
-      const oldClose = close;
-      close = () => { if (timer) clearInterval(timer); oldClose(); };
     }
+
+    function poll() {
+      if (timer) clearInterval(timer);
+      timer = setInterval(async () => {
+        const r = await api("/api/media");
+        const running = r.ok && r.building && r.building.running;
+        paint();
+        if (!running) { clearInterval(timer); timer = null; }
+      }, 1500);
+    }
+
+    paint().then(() => {
+      api("/api/media").then((r) => {
+        if (r.ok && r.building && r.building.running) poll();
+      });
+    });
+    // Leaving the panel stops the timers; the job itself continues.
+    const oldClose = close;
+    close = () => { if (timer) clearInterval(timer); oldClose(); };
+  }
+    // THE FOLDERS UI BELOW IS NOT GUARDED BY A STEP, so returning here is what
+    // keeps it off the media tab. Without it the panel drew the folder list
+    // underneath the picture controls.
+    return;
 
   // The code-fragment index is the one optional piece that can use more disk than the
     // documents it indexes, so it is never started without the cost being shown and the
