@@ -1259,9 +1259,12 @@ function renderInner() {
 
     // MOVE THEMEDIA NODES, NOT THE FILE ROWS. Everything appended between the
     // marker and here is the media section; prepending keeps its internal order.
-    if (media && media.length && /\b(picture|photo|image|screenshot|snapshot)\b/i.test(_queryText)) {
+    if (media && media.length && /\b(pictures?|photos?|images?|screenshots?|snapshots?)\b/i.test(_queryText)) {
       const nodes = Array.from(box.childNodes).slice(_mediaStart);
-      for (const n of nodes.reverse()) box.insertBefore(n, _listAnchor);
+      // NO .reverse() HERE. Inserting each node BEFORE the same anchor preserves
+      // their order; reversing put the heading after the first picture, which is
+      // what the jsdom check showed: "PICTURE | LOOKS LIKE THIS".
+      for (const n of nodes) box.insertBefore(n, _listAnchor);
     }
  
     // AND THE REST OF THE PICTURES ARE ONE CLICK AWAY, FETCHED BY THEIR OWN OFFSET.

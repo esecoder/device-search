@@ -434,7 +434,13 @@ const childrenCache = new Map();
       // And when a button is disabled because the work is already done, the reason
       // is on screen rather than in a tooltip. "Index pictures" greyed out with no
       // explanation reads as broken, not as finished.
-      if (d.image_index_built) {
+      // THE INDEX EXISTING IS NOT THE PICTURES BEING COVERED.
+      // Measured: this panel said "Pictures are already indexed" while the search
+      // panel above it said "1,210 of 12,565". Both were reading different facts -
+      // a file on disk, and how many images are in it. The second is the one that
+      // decides whether a description finds anything.
+      const _needPictures = (d.image_index_built && d.image_indexed < d.images * 0.98);
+      if (d.image_index_built && !_needPictures) {
         const done = document.createElement("div");
         done.className = "setup-sub";
         done.textContent = "Pictures are already indexed — search finds them by description.";

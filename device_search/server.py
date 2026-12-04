@@ -238,6 +238,19 @@ def llm_probe(timeout: int = 25) -> dict:
             "reason": "" if txt else "the model returned no content"}
 
 
+def _image_vector_count() -> int:
+    """How many pictures have a vector. Zero if the index does not exist."""
+    from .config import INDEX_DIR as _I
+    f = _I / "images" / "image_vectors.npy"
+    if not f.exists():
+        return 0
+    try:
+        import numpy as _np
+        return int(_np.load(f, mmap_mode="r").shape[0])
+    except Exception:
+        return 0
+
+
 def index_command() -> list[str]:
     """The command that re-runs the indexer, correct in both frozen and normal mode.
 
@@ -673,7 +686,16 @@ class Engine:
         # people and charts. The margin is thinner than I would like, and a category
         # that turns out to be noise can be raised again - but returning nothing while
         # the answer is in the index is the worse failure of the two.
-        MIN_SCORE = 0.105
+        # 0.09, BECAUSE "pictures of dog" SCORED 0.096 AND "pictures of a dog" 0.112.
+        #
+        # The difference between those two queries is the word "a", and it decided
+        # whether anything came back at all. A threshold that a missing article can
+        # cross is measuring the sentence, not the picture.
+        #
+        # It is lower than I would like, and the honest reason is coverage: only 1,210
+        # of 12,565 pictures have vectors, so the right match is often simply absent and
+        # the best available score is weak. Once the rest are embedded this can rise.
+        MIN_SCORE = 0.09
 
         out = []
         # NOT HERE. The startup preload owns this, because constructing an
@@ -1995,6 +2017,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {
                     "images": n_img,
                     "image_index_built": (INDEX_DIR / "images" / "image_vectors.npy").exists(),
+                    # HOW MANY PICTURES ACTUALLY HAVE VECTORS. The file existing says an index
+                    # was built once; this says how much of the collection it covers, which is
+                    # what decides whether describing a picture can find it.
+                    "image_indexed": _image_vector_count(),
                     "image_minutes": round(n_img * 0.22 / 60, 1),
                     "audio": n_audio,
                     "video": n_video,
