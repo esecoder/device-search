@@ -520,56 +520,56 @@ const childrenCache = new Map();
     // documents it indexes, so it is never started without the cost being shown and the
     // choice being clicked. The numbers come from the backend, computed from the corpus,
     // rather than being written here where they would go stale.
-    if (step === "code") {
-      const box = document.createElement("div");
-      box.className = "code-step";
-      // Plain language. The previous copy explained "an index of every
-      // three-character sequence", which is accurate and means nothing to the
-      // person deciding whether to click.
-      box.innerHTML = "<p>Makes searching for a piece of code, like "
-                    + "<code>InputLayer(shape=(784,))</code>, almost instant.</p>"
-                    + "<p class='setup-sub'>Without it those searches still work, "
-                    + "they just scan everything and take a few seconds.</p>"
-                    + "<div id='code-cost' class='setup-sub'>Checking the cost…</div>"
-                    + "<div id='code-actions'></div>";
-      host.appendChild(box);
+  if (step === "code") {
+    const box = document.createElement("div");
+    box.className = "code-step";
+    // Plain language. The previous copy explained "an index of every
+    // three-character sequence", which is accurate and means nothing to the
+    // person deciding whether to click.
+    box.innerHTML = "<p>Makes searching for a piece of code, like "
+                  + "<code>InputLayer(shape=(784,))</code>, almost instant.</p>"
+                  + "<p class='setup-sub'>Without it those searches still work, "
+                  + "they just scan everything and take a few seconds.</p>"
+                  + "<div id='code-cost' class='setup-sub'>Checking the cost…</div>"
+                  + "<div id='code-actions'></div>";
+    host.appendChild(box);
 
-      const costEl = box.querySelector("#code-cost");
-      const actEl = box.querySelector("#code-actions");
+    const costEl = box.querySelector("#code-cost");
+    const actEl = box.querySelector("#code-actions");
 
-      (async () => {
-        const r = await api("/api/deep-index");
-        if (!r.ok) { costEl.textContent = r.error || "Could not read the cost."; return; }
-        const d = r || {};
-        if (d.built) {
-          costEl.textContent = "The code-fragment index is already built.";
-          return;
-        }
-        if (d.estimated_gb > d.free_gb) {
-          costEl.textContent = `Needs about ${d.estimated_gb} GB but only ${d.free_gb} GB `
-                             + "is free. Free up space first.";
-          return;
-        }
-        costEl.textContent = `${d.documents.toLocaleString()} documents · about `
-                           + `${d.estimated_gb} GB · about ${d.estimated_minutes} minutes. `
-                           + `You have ${d.free_gb} GB free.`;
+    (async () => {
+      const r = await api("/api/deep-index");
+      if (!r.ok) { costEl.textContent = r.error || "Could not read the cost."; return; }
+      const d = r || {};
+      if (d.built) {
+        costEl.textContent = "The code-fragment index is already built.";
+        return;
+      }
+      if (d.estimated_gb > d.free_gb) {
+        costEl.textContent = `Needs about ${d.estimated_gb} GB but only ${d.free_gb} GB `
+                           + "is free. Free up space first.";
+        return;
+      }
+      costEl.textContent = `${d.documents.toLocaleString()} documents · about `
+                         + `${d.estimated_gb} GB · about ${d.estimated_minutes} minutes. `
+                         + `You have ${d.free_gb} GB free.`;
 
-        const go = document.createElement("button");
-        go.className = "setup-btn";
-        go.textContent = "Build it";
-        go.onclick = async () => {
-          go.disabled = true;
-          go.textContent = "Starting…";
-          const s2 = await api("/api/deep-index", { method: "POST", body: {} });
-          if (!s2.ok) { go.disabled = false; go.textContent = "Build it"; return; }
-          costEl.textContent = "Building in the background. Search keeps working; "
-                             + "progress appears in the banner.";
-          go.remove();
-        };
-        actEl.appendChild(go);
-      })();
-      return;
-    }
+      const go = document.createElement("button");
+      go.className = "setup-btn";
+      go.textContent = "Build it";
+      go.onclick = async () => {
+        go.disabled = true;
+        go.textContent = "Starting…";
+        const s2 = await api("/api/deep-index", { method: "POST", body: {} });
+        if (!s2.ok) { go.disabled = false; go.textContent = "Build it"; return; }
+        costEl.textContent = "Building in the background. Search keeps working; "
+                           + "progress appears in the banner.";
+        go.remove();
+      };
+      actEl.appendChild(go);
+    })();
+    return;
+  }
 
     const sub = document.createElement("div");
     sub.className = "setup-sub";
