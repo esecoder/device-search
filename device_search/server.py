@@ -1276,8 +1276,8 @@ class Engine:
                 # "1,210 of 12,565 pictures have been described" was three lines of our
                 # vocabulary for one fact. "Described" means "turned into a vector"; the user
                 # wants to know which pictures they can find by looking, so that is the line.
-                "detail": f"{img_done:,} of {img_total:,} pictures can be found by what they "
-                          f"show; the rest are too small to search, or by name only",
+                "detail": f"{img_done:,} of {img_total:,} pictures searchable",
+
                 "why": "",
                 "action": {"label": f"Add {max(0, img_total - img_done):,} pictures", "panel": "media"},
             })

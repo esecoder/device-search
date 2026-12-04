@@ -416,9 +416,8 @@ const childrenCache = new Map();
       const pct = building.total ? Math.round((building.done || 0) / building.total * 100) : 0;
 
       // THE COUNTS SAY WHAT IS COVERED, NOT WHAT EXISTS.
-      costEl.innerHTML =
-        `Pictures: <b>${(d.image_indexed ?? 0).toLocaleString()}</b> of `
-        + `${d.images.toLocaleString()} searchable by description`;
+      costEl.innerHTML = `Pictures \u00b7 <b>${(d.image_indexed ?? 0).toLocaleString()}`
+                       + `</b> of ${d.images.toLocaleString()} searchable`;
 
       actEl.textContent = "";
       if (running) {
@@ -442,7 +441,7 @@ const childrenCache = new Map();
         if ((d.image_indexed ?? 0) < d.images * 0.98) {
           const b = document.createElement("button");
           b.className = "setup-btn";
-          b.textContent = `Make ${(d.images - (d.image_indexed ?? 0)).toLocaleString()} pictures searchable`;
+            b.textContent = `Add ${(d.images - (d.image_indexed ?? 0)).toLocaleString()} pictures`;
           b.onclick = async () => {
             b.disabled = true;
             b.textContent = "Starting\u2026";
@@ -468,7 +467,7 @@ const childrenCache = new Map();
           if (!d.video_index_built) {
             const vb = document.createElement("button");
             vb.className = "setup-btn";
-            vb.textContent = `Index ${d.video.toLocaleString()} videos and ` + `${d.audio.toLocaleString()} recordings`;
+              vb.textContent = `Index ${d.video.toLocaleString()} videos, ${d.audio.toLocaleString()} recordings`;
             vb.onclick = async () => {
               vb.disabled = true;
               vb.textContent = "Starting\u2026";
