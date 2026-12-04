@@ -148,7 +148,7 @@ const childrenCache = new Map();
     host.appendChild(tabs);
 
     const h = document.createElement("div");
-    h.className = "setup-title";
+    h.className = "setup-media-title";
     h.textContent = step === "ai" ? "Connect a model to ask questions"
                  : step === "code" ? "Faster code-fragment search"
                  : step === "media" ? "Pictures, video and audio"
@@ -202,7 +202,7 @@ const childrenCache = new Map();
         // on the first picture search with no prompt and no progress. A user on a metered
         // connection had no way to know it was happening, and no way to stop it.
         const setupBox = document.createElement("div");
-        setupBox.className = "setup-list";
+        setupBox.className = "setup-media-list";
         host2.appendChild(setupBox);
         const fmt = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB`
                         : n >= 1e6 ? `${(n / 1e6).toFixed(0)} MB`
@@ -213,17 +213,17 @@ const childrenCache = new Map();
           if (!s.ok) return;
           setupBox.textContent = "";
           const head = document.createElement("div");
-          head.className = "setup-head";
+          head.className = "setup-media-head";
           head.textContent = "Components";
           setupBox.appendChild(head);
           for (const [key, c] of Object.entries(s.components)) {
             const row = document.createElement("div");
-            row.className = "setup-row";
+            row.className = "setup-media-row";
             const title = document.createElement("div");
-            title.className = "setup-title";
+            title.className = "setup-media-title";
             title.textContent = `${c.name} \u00b7 ${fmt(c.size_bytes)}`;
             const det = document.createElement("div");
-            det.className = "setup-detail";
+            det.className = "setup-media-detail";
             det.textContent = c.installed
               ? `${c.detail}`
               : `${c.detail} Not installed \u2014 needed for ${c.needed_for}.`;
@@ -250,13 +250,13 @@ const childrenCache = new Map();
 
         function pollDownload(key, row, btn) {
           const bar = document.createElement("div");
-          bar.className = "setup-progress";
+          bar.className = "setup-media-progress";
           const fill = document.createElement("div");
-          fill.className = "setup-progress-fill";
+          fill.className = "setup-media-progress-fill";
           const label = document.createElement("span");
-          label.className = "setup-progress-label";
+          label.className = "setup-media-progress-label";
           const cancel = document.createElement("button");
-          cancel.className = "setup-cancel";
+          cancel.className = "setup-media-cancel";
           cancel.textContent = "Cancel";
           cancel.onclick = async () => { await api("/api/setup/cancel", { method: "POST", body: {} }); };
           bar.append(fill, label, cancel);
@@ -422,17 +422,17 @@ const childrenCache = new Map();
       actEl.textContent = "";
       if (running) {
         const bar = document.createElement("div");
-        bar.className = "setup-progress";
+        bar.className = "setup-media-progress";
         const fill = document.createElement("div");
-        fill.className = "setup-progress-fill";
+        fill.className = "setup-media-progress-fill";
         fill.style.width = `${pct}%`;
         const label = document.createElement("span");
-        label.className = "setup-progress-label";
+        label.className = "setup-media-progress-label";
         label.textContent = `${pct}% \u00b7 ${(building.done || 0).toLocaleString()}`
                           + ` of ${(building.total || 0).toLocaleString()}`
                           + (building.kind ? ` \u00b7 ${building.kind}` : "");
         const stop = document.createElement("button");
-        stop.className = "setup-cancel";
+        stop.className = "setup-media-cancel";
         stop.textContent = "Stop";
         stop.onclick = async () => { await api("/api/media/stop", { method: "POST", body: {} }); paint(); };
         bar.append(fill, label, stop);
@@ -615,7 +615,7 @@ const childrenCache = new Map();
     // THE ERROR WAS TWO SOURCES OF TRUTH FOR ONE LIST. `chosen` is the state; the panel must
     // be drawn FROM that state, not from a different list that happens to overlap with it.
     const list = document.createElement("div");
-    list.className = "setup-list" + (wholeDevice ? " disabled" : "");
+    list.className = "setup-media-list" + (wholeDevice ? " disabled" : "");
 
     // Sizes for the rows below, fetched once and cached at module scope.
     //
@@ -753,7 +753,7 @@ const childrenCache = new Map();
       det.appendChild(sum);
 
       const inner = document.createElement("div");
-      inner.className = "setup-list";
+      inner.className = "setup-media-list";
       for (const k of kids) {
         sizes.set(k.path, k.index_bytes || sizes.get(k.path) || 0);
         inner.appendChild(buildRow(k.path, {
@@ -776,7 +776,7 @@ const childrenCache = new Map();
                       + `${otherPaths.length === 1 ? "" : "s"} \u2014 open to choose more`;
       more.appendChild(sum);
       const inner = document.createElement("div");
-      inner.className = "setup-list";
+      inner.className = "setup-media-list";
       for (const p of otherPaths) inner.appendChild(buildRow(p, cands.get(p), null));
       more.appendChild(inner);
       list.appendChild(more);
@@ -929,7 +929,7 @@ const childrenCache = new Map();
     const extrasBox = document.createElement("div");
     extrasBox.className = "setup-extras";
     const eh = document.createElement("div");
-    eh.className = "setup-head";
+    eh.className = "setup-media-head";
     eh.textContent = "What else should I search?";
     extrasBox.appendChild(eh);
     const chosenExtras = new Set();

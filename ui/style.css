@@ -1223,24 +1223,24 @@ kbd {
 /* SETUP COMPONENTS. Each row states its size and its state; a download shows a bar,
    a percentage and a cancel, because 2.4 GB with no progress is indistinguishable
    from a hang and with no cancel is a hostage. */
-.setup-list { margin-top: 18px; }
-.setup-head { font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+.setup-media-list { margin-top: 18px; }
+.setup-media-head { font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
   opacity: .55; margin-bottom: 8px; }
-.setup-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px;
+.setup-media-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px;
   align-items: start; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.06); }
-.setup-title { font-weight: 600; font-size: 13px; }
-.setup-detail { grid-column: 1; font-size: 12px; opacity: .7; line-height: 1.45; }
-.setup-state { font-size: 11px; opacity: .6; align-self: center; }
-.setup-state.on { color: var(--good, #4ade80); opacity: 1; }
-.setup-state.off { color: #ffc46b; opacity: 1; }
-.setup-row .answer-cta { grid-column: 1 / -1; justify-self: start; margin-top: 2px; }
-.setup-progress { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px;
+.setup-media-title { font-weight: 600; font-size: 13px; }
+.setup-media-detail { grid-column: 1; font-size: 12px; opacity: .7; line-height: 1.45; }
+.setup-media-state { font-size: 11px; opacity: .6; align-self: center; }
+.setup-media-state.on { color: var(--good, #4ade80); opacity: 1; }
+.setup-media-state.off { color: #ffc46b; opacity: 1; }
+.setup-media-row .answer-cta { grid-column: 1 / -1; justify-self: start; margin-top: 2px; }
+.setup-media-progress { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px;
   margin-top: 8px; position: relative; height: 22px; background: rgba(255,255,255,.06);
   border-radius: 11px; overflow: hidden; padding: 0 10px; }
-.setup-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+.setup-media-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0;
   background: rgba(74, 222, 128, .25); transition: width .5s ease; }
-.setup-progress-label { position: relative; font-size: 11px; }
-.setup-cancel { position: relative; margin-left: auto; font-size: 11px;
+.setup-media-progress-label { position: relative; font-size: 11px; }
+.setup-media-cancel { position: relative; margin-left: auto; font-size: 11px;
   background: none; border: 0; color: inherit; opacity: .75; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px; }
 
