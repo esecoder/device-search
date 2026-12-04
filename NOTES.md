@@ -315,3 +315,9 @@ index and must not be offered it.
 - Reading an empty log as "nothing happened" instead of "nothing was written".
 - Building a second loading indicator instead of fixing the first.
 - Reporting a bug from truncated output without checking the full value.
+
+## AFTER LAUNCH: restructure
+
+`ARCHITECTURE.md` ends with a target layout and a five-stage migration order. Nothing in
+it has been applied. The rule to hold to when it is: **routes -> services -> core ->
+store, one direction**, and every stage ends with `npm test` passing and its own commit.

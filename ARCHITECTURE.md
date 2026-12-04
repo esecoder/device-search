@@ -237,3 +237,103 @@ wrong place.** A suspiciously round number is usually the tell.
 4. **The constraint**: everything local, no cloud, no account.
 5. **The honest limits**: semantic covers 4,488 of 865,519 documents; image search
    finds pictures rather than counting objects; the build is unsigned.
+
+---
+
+# Target structure (planned, not applied)
+
+**Status: not started. Apply after launch.**
+
+The codebase is 15,581 lines, and four files hold half of it:
+
+    2,688  device_search/server.py    HTTP + engine + storage + media + LLM + setup
+    1,504  device_search/store.py     SQL + FTS + trigram + path index
+    1,497  ui/app.js                  search + render + media + keyboard + answers
+    1,290  ui/setup.js                five settings tabs
+
+Moving those into nicer folders would relocate the tangle, not untangle it. The useful
+change is to split by RESPONSIBILITY, so that every file answers one question: where
+does a request come in, what does it mean, or where is it stored.
+
+## The rule
+
+**One direction only:**
+
+    routes  ->  services  ->  core  ->  store
+
+A route never touches SQL. A store never knows HTTP exists. Anything that breaks this is
+a bug in the shape, not a style preference.
+
+## Layout
+
+    device_search/
+      config.py                  paths, extension sets, limits
+      api/                       HTTP ONLY: parse, authorise, call, respond
+        server.py                bootstrap, token, threading
+        routes/
+          search.py  media.py  storage.py  setup.py  llm.py  index.py
+      core/                      the domain; importing api/ is forbidden
+        engine.py                orchestration
+        store.py                 SQLite: documents, FTS, trigram, path index
+        search/
+          agent.py               routing and fusion
+          fusion.py              RRF
+          metadata.py            size, date, extension filters
+          multi_hop.py           reference following
+          rerank.py              cross-encoder
+        media/
+          images.py  video.py  audio.py
+        vectors.py  semantic.py  codegraph.py
+      services/                  things that are not the search domain
+        llm.py  setup.py  secrets.py  runtime.py
+      cli/
+        main.py
+        commands/                index.py  ask.py  deep_index.py  setup_model.py
+
+    ui/
+      app.js                     bootstrap only
+      search/                    run.js  render.js  media.js  keyboard.js
+      setup/                     index.js  folders.js  ai.js  code.js  media.js
+                                 storage.js
+
+    src-tauri/src/
+      main.rs  window.rs  daemon.rs  tray.rs  commands.rs
+
+## Why this shape
+
+Each folder answers a question a maintainer actually asks:
+
+- "where does a request come in"        -> `api/routes/`
+- "what does this feature do"           -> `core/search/`, `core/media/`
+- "where is it stored"                  -> `core/store.py`
+- "where is the settings tab code"      -> `ui/setup/<tab>.js`
+
+## Migration order, and why it is this order
+
+Each stage ends with a passing build and its own commit, so any stage can be reverted
+without touching the others. **Do them in this order; the risk is lowest first.**
+
+1. **`main.rs` -> four files.** 631 lines, one language, no runtime coupling. Proves
+   the process before touching anything that searches.
+
+2. **`ui/setup.js` -> one file per tab.** Five tabs share one `render()`; splitting by
+   tab removes the class of bug that has repeatedly hit this panel — a media edit
+   accidentally changing the folder step.
+
+3. **`server.py` -> routes + services.** The biggest win and the biggest risk. Start by
+   moving only the routes, leaving the Engine where it is, so the diff is mechanical.
+
+4. **`app.js` -> search/render/media/keyboard.** Do this after the setup split, because
+   both are plain scripts today and the first one establishes the module pattern.
+
+5. **Move the Python core into `core/`.** Pure renames at the end, once the boundaries
+   above are already enforced by imports.
+
+## What must not be lost
+
+- **The tests are the safety net.** `npm test` runs the jsdom suite, the Python syntax
+  checks and the e2e harness. Every stage must pass it before committing.
+- **`bin/check-assets.js` verifies the UI is actually embedded.** Keep it, and keep it
+  failing the build rather than warning.
+- **Comments that record WHY carry the most value in this codebase.** They move with the
+  code they explain; they are not deleted to make a file shorter.
