@@ -95,7 +95,7 @@ class ImageIndex:
 
     # ------------------------------------------------------------------ build
     def embed_images(self, items, batch: int = 32, progress_every: int = 50,
-                     on_progress=None):
+                     on_progress=None, should_stop=None):
         """items: iterable of (doc_id, path). Returns the number embedded.
 
         Images that cannot be opened are skipped rather than failing the build:
@@ -138,10 +138,18 @@ class ImageIndex:
             batch_ids.clear()
             batch_paths.clear()
 
+        # A STOP FLAG THAT NOTHING READS IS A BUTTON THAT DOES NOTHING.
+        #
+        # The panel offers Stop while a build runs, and this is the only place that
+        # can honour it. Checked between batches, so work already done is kept.
+        cancelled = False
         for doc_id, path in items:
             batch_ids.append(doc_id)
             batch_paths.append(str(path))
             if len(batch_ids) >= batch:
+                if should_stop and should_stop():
+                    cancelled = True
+                    break
                 flush()
                 done = len(ids)
                 if done and done % progress_every < batch:
@@ -156,6 +164,8 @@ class ImageIndex:
                         except Exception:
                             pass
 
+        if cancelled:
+            print(f" stopped after {len(ids):,} images", flush=True)
         flush()
 
         self.doc_ids = ids

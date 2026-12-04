@@ -2137,6 +2137,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path_q.path == "/api/setup/cancel":
             from . import setup as _setup
             self._send(200, _setup.cancel())
+        elif path_q.path == "/api/media/stop":
+            # COOPERATIVE, BECAUSE THE JOB OWNS ITS LOOP. A kill mid-write leaves a
+            # half-written index; a flag lets it finish the current batch and stop.
+            ENGINE.media_build_state["stop"] = True
+            self._send(200, {"stopping": True})
         if path_q.path == "/api/build-media":
             """Start an image or media build in a thread."""
             import json as _json
@@ -2154,7 +2159,7 @@ class Handler(BaseHTTPRequestHandler):
             if state.get("running"):
                 self._send(200, {"started": False, "reason": "already running"})
                 return
-            state.update({"running": True, "kind": kind, "error": None, "finished": False})
+            state.update({"running": True, "kind": kind, "error": None, "finished": False, "stop": False})
 
             from .vectors import write_status
 
@@ -2173,6 +2178,7 @@ class Handler(BaseHTTPRequestHandler):
                         t0 = time.time()
 
                         def _say(done, rate):
+                            # where the work actually happens.
                             left = (total - done) / max(rate, 1e-6)
                             write_status(
                                 INDEX_DIR, stage="images", finished=False,
@@ -2184,7 +2190,8 @@ class Handler(BaseHTTPRequestHandler):
                             state["total"] = total
 
                         idx = ImageIndex()
-                        idx.embed_images(items, on_progress=_say)
+                        idx.embed_images(items, on_progress=_say,
+                                      should_stop=lambda: bool(state.get("stop")))
                         idx.save(INDEX_DIR / "images")
                         write_status(INDEX_DIR, stage="images", finished=True,
                                      documents_total=total, documents_done=total,
