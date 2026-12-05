@@ -360,3 +360,138 @@ Each stage ends with `npm test` passing and its own commit, so any stage reverts
   the build rather than warning.
 - **The comments that record WHY are the most valuable thing here.** They move with the
   code they explain and are not deleted to make a file shorter.
+
+---
+
+# Inside the files (planned, not applied)
+
+**Status: not started. Apply during the overhaul, stage by stage.**
+
+§11–16 decided where files live. This decides what is inside them, so that opening a
+file tells you what it does before you read a line of it.
+
+## 17. The order inside a file is the story it tells
+
+Every file has the same six parts, in this order. **A reader who sees only the first
+screen should know what the file is for and where it starts.**
+
+    1.  A docstring: what this file IS, and what it is NOT.
+    2.  Constants and configuration it owns.
+    3.  Types it defines (dataclasses, interfaces). Nothing else.
+    4.  The public entry point(s), written TOP DOWN.
+    5.  Internal helpers, in the order they are first called.
+    6.  Nothing else.
+
+**Top down means the reader meets `search()` before the five functions `search()`
+calls.** The alternative — helpers first, entry point buried at line 800 — is why
+`server.py` is hard to open.
+
+    # sqlite_store.py
+    """Stores documents and their text. Knows SQL; knows nothing about ranking,
+    HTTP, or what a query means."""
+
+    SCHEMA_VERSION = 4
+
+    class Candidate: ...
+
+    class SqliteStore:
+        def search_exact(...):      # what callers come here for
+        def search_keyword(...):    # the other thing they come for
+        def _prepare(...):          # helpers below, in call order
+        def _row_to_candidate(...):
+
+## 18. What a function must be
+
+**One job, named for the verb.** If the name needs "and", it is two functions.
+
+    ❌  def load_and_score_and_save(...)
+    ✅  def load(...)   def score(...)   def save(...)
+
+**Guard clauses first.** The reason a function refuses to run belongs at the top, not
+inside an `if` three levels down.
+
+    def follow(store, candidates, max_hops=1):
+        if not candidates or max_hops < 1:
+            return [], trace            # refuse first
+        ...                             # then the work
+
+**Length is a smell, not a rule.** Under ~40 lines is the target. A function that needs
+to be 100 is usually two functions sharing local state.
+
+**Return one shape.** ⚠️ Not `(doc_id, score)` from one branch and
+`(doc_id, path, score)` from another. Three faults this cycle came from callers
+unpacking a tuple that meant something different than they assumed.
+
+**No output parameters.** Return the result; do not append to a list the caller passed.
+
+## 19. What a docstring must say
+
+**What it does** in one line. **Why it exists** if the answer is not obvious. **What it
+refuses** — the conditions under which it does nothing.
+
+    def maybe_refresh(self) -> dict:
+        """Re-crawl when the index has not been touched recently.
+
+        A full incremental pass measured at 16 seconds for 597,000 files, so an index
+        days old is not a cost the user chose - it was a button nobody pressed.
+
+        Returns {"started": False} when auto-refresh is off, another crawler is running,
+        or the index is younger than the threshold.
+        """
+
+⚠️ **The comments that record WHY are the most valuable thing in this codebase.** They
+move with the code and are never deleted to make a file shorter.
+
+## 20. Names
+
+| Thing | Convention | Example |
+|---|---|---|
+| module | lowercase, the noun it holds | `multi_hop.py`, `vectors.py` |
+| class | PascalCase, the thing | `Candidate`, `SqliteStore` |
+| function | verb phrase | `follow`, `build_context` |
+| predicate | `is_` / `has_` / `can_` | `is_text_file`, `has_text_query` |
+| private | leading underscore | `_write_manifest` |
+| constant | UPPER_SNAKE | `MAX_FILE_BYTES` |
+| boolean | reads as a sentence | `pure_filter`, `auto_repair` |
+
+**A name must not lie.** ⚠️ `image_index_built` once meant "the file exists" while the
+interface read it as "the pictures are covered". If a name has two meanings, it is two
+names.
+
+## 21. Boundaries inside a file
+
+**A function may only call:**
+- functions defined below it in the same file,
+- its dependencies injected into the object,
+- the standard library.
+
+**It may not reach across a module it does not own.** `domain/` importing `infra/` is
+allowed only through `ports.py`. `infra/` importing `domain/` is allowed - it implements
+the domain's interfaces.
+
+⚠️ **No module-level mutable state** except a named cache with a lock. This cycle has
+already produced a search cache, a fingerprint cache and a corpus cache; each one is
+fine, but only because it was written down.
+
+## 22. Errors
+
+**Swallowing is a decision, and it must be justified in a comment.** A bare
+`except: pass` that hides an IndexError made multi-hop look implemented for weeks.
+
+**Every failure has three parts:** what failed, why (if known), and what the user can
+do. A message without the third is a dead end.
+
+**Return the reason, do not log it.** A caller that logs cannot show it; a caller that
+receives it can.
+
+## 23. What "done" looks like
+
+A new file passes all of these before it is finished:
+
+1. The first screen says what the file is for.
+2. The public entry point is above the helpers it calls.
+3. Every function is one verb, one job.
+4. Every tuple that crosses a boundary has a name.
+5. Every refusal is a guard clause at the top.
+6. Every `except` says why it is not re-raised.
+7. There are no two names for one thing, and no one name for two things.
