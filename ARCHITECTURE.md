@@ -242,130 +242,121 @@ wrong place.** A suspiciously round number is usually the tell.
 
 ---
 
+---
+
 # Target architecture (planned, not applied)
 
 **Status: not started. Apply after launch.**
 
-## 11. The architecture: ports and adapters, with a layered core
+## 11. The decision: layered MVC, with a guarded model
 
-**Hexagonal architecture (ports and adapters), with strict layering inside the hexagon.**
+**Use MVC. Split the model in two. Enforce one arrow.**
 
-Why this one and not "just use MVC": this application has **three delivery mechanisms**
-— a desktop window, a CLI, and an HTTP daemon — serving **one core**. In MVC the model
-drifts toward the view; here the view is Tauri, the controller is HTTP, and both must be
-replaceable without touching search. Hexagonal is the pattern whose entire purpose is
-that separation.
+That is the recommendation, stated plainly. It is not hexagonal by name, and it is not
+textbook MVC either — it is MVC with the one thing MVC leaves to discipline made
+explicit.
 
-    ┌──────────────────────────── adapters (can be swapped) ────────────────────────────┐
-    │  desktop shell (Rust)     HTTP daemon (Python)     CLI (Python)                   │
-    └───────────────────────────────────┬──────────────────────────────────────────────┘
-                                        │  ports: the interfaces the core publishes
-    ┌───────────────────────────────────▼──────────────────────────────────────────────┐
-    │  application services: ask a question, run an index job, change settings          │
-    ├───────────────────────────────────────────────────────────────────────────────────┤
-    │  domain: query planning, retrieval, fusion, filtering, ranking                    │
-    ├───────────────────────────────────────────────────────────────────────────────────┤
-    │  infrastructure: SQLite, ONNX models, the filesystem                              │
-    └───────────────────────────────────────────────────────────────────────────────────┘
+    VIEW            apps/desktop/ui/           what is drawn
+    CONTROLLER      apps/daemon/routes/        HTTP
+                    apps/cli/commands/         terminal
+    MODEL
+      domain/       packages/domain/           what a search MEANS
+      infra/        packages/infra/            where it is STORED
 
-**The dependency rule, and it is testable:** `domain` imports nothing from `adapters`
-and nothing from `http`. If a domain file imports `http.server`, the shape is wrong.
+    view  ->  controller  ->  domain  ->  infra        allowed
+    anything  ->  view                                 forbidden
+    domain  ->  infra ONLY through an interface        allowed, and it is a port
 
-## 12. The design patterns, and where each is already being used unnamed
+**Why the model is split in two.** "Model" covering both the search logic and the SQL
+is what produced a 2,688-line file doing six jobs. The split is the whole point: a
+rule about ranking must be readable without a query string in sight.
 
-Most of these are in the code today without a name. Naming them is what makes the
-structure teachable.
+**Why this and not hexagonal.** Hexagonal is the same idea with more vocabulary. The
+value here is the ARROW, not the name, and this project already has enough unfamiliar
+terms in it. Call it what it is: MVC whose model is guarded.
+
+**Why not plain MVC.** Plain MVC has no answer for "the model must not import the
+view". This codebase has spent a whole cycle on faults that came from one part of the
+model reaching into another; the arrow has to be explicit.
+
+## 12. The patterns inside the model
+
+These are already in the code. Naming them is what makes the structure teachable.
 
 | Pattern | Where | What it buys |
 |---|---|---|
-| **Ports & Adapters** | whole app | three front ends, one core |
-| **Repository** | `Store` wraps all SQL | domain never sees a query string |
-| **Strategy** | the five retrieval backends: `exact`, `keyword`, `semantic`, `path`, `meta` | adding a sixth backend needs no change to fusion |
-| **Pipeline / Chain** | query → classify → parse filters → run backends → fuse → rerank → answer | each stage is separately testable |
+| **Repository** | `infra/sqlite_store.py` | domain never sees a query string |
+| **Strategy** | the five backends: exact, keyword, semantic, path, meta | a sixth backend needs no change to fusion |
+| **Pipeline** | classify → filters → backends → fuse → rerank → answer | each stage testable alone |
 | **Facade** | `Engine` | one object for the daemon, the CLI and the tests |
-| **Observer** | index progress in `index.status.json` | the UI polls; the writer never knows it exists |
-| **Command** | `cli/commands/*.py` | one file per command, no argument-parsing soup |
-| **Value Object** | `Candidate`, `FileDoc`, `Filter` | no passing six loose tuples (the `(doc_id, path, score)` bug came from exactly that) |
-
-⚠️ **The last one is not cosmetic.** Three separate faults this cycle came from tuples
-that meant different things at different arities. A named type makes that impossible.
+| **Observer** | index progress | the writer never knows the UI exists |
+| **Command** | `cli/commands/*.py` | one file per command |
+| **Value Object** | `Candidate`, `FileDoc`, `Filter` | ⚠️ three faults this cycle came from tuples that meant different things at different arities; a named type makes that impossible |
 
 ## 13. File structure: three runtimes, three roots, mirrored names
 
-The three languages are **separate runtimes** and cannot literally share a directory
-tree. What they *can* do is **mirror each other's vocabulary**, so the same concept sits
-at the same path in each.
+The three languages are separate runtimes and cannot share one tree. What they can do
+is **share vocabulary**, so the same concept sits at the same path in each.
 
-    apps/                        the three things a user can run
+    apps/
       desktop/
-        shell/                   RUST — window, tray, daemon supervision
-          main.rs  window.rs  daemon.rs  tray.rs  commands.rs
-        ui/                      JS — what is drawn
-          app.js                 bootstrap only
-          search/                run.js  render.js  media.js  keyboard.js
-          setup/                 index.js  folders.js  ai.js  code.js
-                                 media.js  storage.js
-      daemon/                    PYTHON — the HTTP surface, and nothing else
-        routes/                  search.py  media.py  storage.py  setup.py
-                                 llm.py  index.py
-        auth.py                  token, localhost-only, reissue on restart
-      cli/                       PYTHON — one file per command
-        main.py
-        commands/                index.py  ask.py  deep_index.py  setup_model.py
+        shell/      RUST    main.rs window.rs daemon.rs tray.rs commands.rs
+        ui/         JS      app.js
+                            search/   run.js render.js media.js keyboard.js
+                            setup/    index.js folders.js ai.js code.js
+                                      media.js storage.js
+      daemon/       PYTHON  routes/ search.py media.py storage.py setup.py
+                            llm.py index.py
+                            auth.py
+      cli/          PYTHON  main.py, commands/ index.py ask.py deep_index.py
 
-    packages/                    the library the three apps share
-      core/
-        domain/                  search/   agent.py  fusion.py  metadata.py
-                                 multi_hop.py  rerank.py
-                                 media/    images.py  video.py  audio.py
-                                 vectors.py  semantic.py  codegraph.py
-        ports/                   the interfaces the domain depends on
-                                 store.py  progress.py  models.py
-        adapters/                sqlite_store.py  onnx_models.py  filesystem.py
-        models.py                Candidate, FileDoc, Filter — the value objects
-      services/                  llm.py  setup.py  secrets.py  runtime.py
+    packages/
+      domain/       the meaning of a search; imports nothing above it
+                    search/   agent.py fusion.py metadata.py multi_hop.py rerank.py
+                    media/    images.py video.py audio.py
+                    vectors.py semantic.py codegraph.py
+                    models.py Candidate FileDoc Filter
+                    ports.py  the interfaces domain depends on
+      infra/        the outside world
+                    sqlite_store.py  onnx_models.py  filesystem.py
+      services/     llm.py setup.py secrets.py runtime.py
 
-    bin/                         build and release scripts
-    test/                        mirrors packages/ and apps/
+    bin/            build and release scripts
+    test/           mirrors packages/ and apps/
 
 ## 14. The rule that makes it findable
 
-**A person should locate anything by asking one question, not by grepping.**
+A person should locate anything by asking **one question**, not by grepping.
 
-    "where does a request come in?"        apps/daemon/routes/
-    "what does the window do?"             apps/desktop/shell/
-    "what is drawn?"                       apps/desktop/ui/
-    "what does a search do?"               packages/core/domain/search/
-    "where is it stored?"                  packages/core/adapters/sqlite_store.py
-    "where do I change a setting?"         apps/daemon/routes/setup.py + ui/setup/
-    "where is the model called?"           packages/services/llm.py
+    where does a request come in?     apps/daemon/routes/
+    what does the window do?          apps/desktop/shell/
+    what is drawn?                    apps/desktop/ui/
+    what does a search MEAN?          packages/domain/search/
+    where is it STORED?               packages/infra/sqlite_store.py
+    where is the model called?        packages/services/llm.py
 
-**Mirroring across languages:** the same concept has the same name in each tree —
-`media` appears as `ui/setup/media.js`, `daemon/routes/media.py`, and
-`core/domain/media/`. Learning one name teaches you all three.
+**Mirroring:** `media` is `ui/setup/media.js`, `daemon/routes/media.py`, and
+`domain/media/`. Learning one name teaches you all three.
 
 ## 15. Migration order
 
 Each stage ends with `npm test` passing and its own commit, so any stage reverts alone.
 **Lowest risk first.**
 
-1. **`src-tauri/src/main.rs` -> five files.** One language, no runtime coupling. It
-   proves the process before anything that searches is touched.
-2. **`ui/setup.js` -> one file per tab.** Five tabs share one `render()` today; splitting
-   by tab removes the bug class that has hit this panel five times — a media edit
-   silently changing the folder step.
-3. **`server.py` -> `apps/daemon/routes/`.** Move only the routes first, leaving `Engine`
-   where it is, so the diff is mechanical and reviewable.
-4. **`ui/app.js` -> `search/`.** Do it after step 2, which establishes how a plain script
-   becomes a module here.
-5. **`packages/core/` split into domain / ports / adapters.** Pure renames at the end,
-   once the import boundaries are already enforced.
+1. **`src-tauri/src/main.rs` -> five files.** One language, no runtime coupling.
+2. **`ui/setup.js` -> one file per tab.** Five tabs share one `render()`; splitting by
+   tab removes the bug class that has hit this panel five times.
+3. **`server.py` -> `apps/daemon/routes/`.** Routes first, `Engine` untouched, so the
+   diff is mechanical.
+4. **`ui/app.js` -> `search/`.** After step 2, which sets the module pattern.
+5. **`packages/` -> domain / infra / services.** Pure renames once the arrow is already
+   enforced by imports.
 
 ## 16. What must survive the move
 
-- **`npm test` is the net.** jsdom suite, Python syntax checks, and the e2e harness.
-  Every stage passes it before committing.
-- **`bin/check-assets.js` verifies the UI is actually embedded** in the binary. Keep it
-  failing the build rather than warning — the alternative is what happened this cycle.
-- **The comments that record *why* are the most valuable thing here.** They move with
-  the code they explain and are not deleted to make a file shorter.
+- **`npm test` is the net** — jsdom suite, Python syntax checks, e2e harness. Every
+  stage passes it before committing.
+- **`bin/check-assets.js` verifies the UI is embedded in the binary.** Keep it failing
+  the build rather than warning.
+- **The comments that record WHY are the most valuable thing here.** They move with the
+  code they explain and are not deleted to make a file shorter.
