@@ -548,3 +548,21 @@ change, not as fifty commits that look like ordinary work.
 - **If a stage reveals something the spec did not anticipate, change the spec first, in
   its own commit, then do the work.** A refactor that silently improves on its own plan
   is a refactor nobody can review.
+
+## Working preferences (carried over so a new session does not have to learn them)
+
+- **No emoji in code or UI.** The codebase must not look generated.
+- **Plain language in the interface.** Not "index coverage" — "11,149 of 12,566
+  pictures searchable".
+- **One action beside every message that reports missing data.** A gap with no button
+  beside it is a dead end.
+- **Short answers.** The user has asked repeatedly for less explanation, not more.
+- **Never claim something works without running it.** This cycle produced four fixes
+  that broke something else, and every one of them was written by reading code instead
+  of rendering the result.
+- **When a fix touches a shared name — a CSS class, a dict key, a cache — check who
+  else uses it first.** Six class names were reused by accident in one afternoon.
+- **Never kill a long job to investigate something else.** It cost a complete image
+  index (11,149 vectors down to 862) in this cycle.
+- **`master` is what runs. `refactor/architecture` is where moves happen.** Never mix
+  them.
