@@ -495,3 +495,56 @@ A new file passes all of these before it is finished:
 5. Every refusal is a guard clause at the top.
 6. Every `except` says why it is not re-raised.
 7. There are no two names for one thing, and no one name for two things.
+
+---
+
+# RESUMING THIS WORK
+
+**Branch: `refactor/architecture`. Nothing is merged to `master` until every stage is
+done and the app runs.**
+
+## Why a branch
+
+The refactor moves files that everything imports. On `master` a half-finished move is
+an application that does not start. On a branch it is a commit nobody has taken yet.
+
+## The rule for this branch
+
+**One stage per commit. `npm test` green before each.** If a stage cannot be made green,
+revert that stage and leave the rest — the stages were chosen to be independent for
+exactly this reason.
+
+    git checkout refactor/architecture
+    npm test                       # must pass before you start
+    # ... do stage N ...
+    npm test                       # must pass before you commit
+    git commit -m "Stage N: ..."
+
+## Before merging
+
+The branch merges only when **all** of these are true, measured not assumed:
+
+1. `npm test` passes — jsdom suite, Python syntax, e2e harness.
+2. `./bin/make-app.sh` completes and **`✓ ui/... embedded`** is printed for all five
+   files. A stale UI is the failure this cycle spent a day on.
+3. `./.venv/bin/python -m device_search.cli --help` works.
+4. The app launches, answers `config.py` in under a second, and shows pictures for
+   `a picture of a dog`.
+5. **Every one of the five settings tabs renders its own content and nothing else.**
+
+    git checkout master
+    git merge --no-ff refactor/architecture
+
+⚠️ **Use `--no-ff`.** The stages are worth seeing in the history as one deliberate
+change, not as fifty commits that look like ordinary work.
+
+## What a fresh session needs to know
+
+- **`ARCHITECTURE.md` §11–23 is the specification.** Read it before moving anything.
+- **`NOTES.md` is the memory.** It holds the measurements, the mistakes already made,
+  and the invariants that must not be broken.
+- **The comments recording WHY are not deleted** to make a file shorter. They are the
+  most valuable thing in the codebase.
+- **If a stage reveals something the spec did not anticipate, change the spec first, in
+  its own commit, then do the work.** A refactor that silently improves on its own plan
+  is a refactor nobody can review.
